@@ -116,6 +116,25 @@ def test_bus_scale_across_gap_keeps_value_untruncated():
     assert "LONG_PAYLOAD_TOKEN" in svg
 
 
+def test_capped_bus_preserves_both_ends_and_full_value_in_svg_title():
+    from waveview import Diagram
+    from waveview.svg import render_with_stats
+
+    value = "HEADER_" + "A" * 400 + "_TAIL"
+    d = Diagram(end="20ns")
+    d.clock("clk", period="10ns")
+    d.bus("payload", init=value)
+    svg, stats = render_with_stats(d)
+    root = ET.fromstring(svg)
+    titles = root.findall(".//{http://www.w3.org/2000/svg}title")
+    assert any(el.text == value for el in titles)
+    shown = stats.truncated_labels[0]["shown"]
+    assert shown.startswith("HEADER_") and shown.endswith("_TAIL")
+    assert "…" in shown
+    assert stats.hit_width_cap
+    assert float(root.attrib["width"]) <= 2400
+
+
 def test_non_overlapping_measures_share_lane():
     from waveview import Diagram
 
@@ -190,6 +209,64 @@ def test_sub_millisecond_ticks_format_distinctly():
     assert "0.0005" in ticks
 
 
+def test_short_clock_diagram_has_readable_default_width():
+    from waveview import Diagram
+    from waveview.svg import render_with_stats
+
+    d = Diagram()
+    clk = d.clock("clk", period="10ns")
+    d.wire("valid", init=0)
+    d.posedge(clk, 3)(valid=1)
+    _, stats = render_with_stats(d)
+    assert stats.width >= 640
+
+
+def test_long_clock_diagram_targets_terminal_width_and_wide_axis_stays_readable():
+    from waveview import Diagram
+    from waveview.layout import compute_layout
+    from waveview.svg import render_with_stats
+
+    d = Diagram()
+    clk = d.clock("clk", period="10ns")
+    d.wire("sig", init=0)
+    d.posedge(clk, 50)(sig=1)
+    _, stats = render_with_stats(d)
+    assert 850 <= stats.width <= 950
+
+    wide = Diagram(end="200ns", px_per_ns=10)
+    wide.wire("sig", init=0)
+    svg, wide_stats = render_with_stats(wide)
+    root = ET.fromstring(svg)
+    axis_y = compute_layout(wide).axis_y
+    ticks = sorted(
+        (float(el.attrib["x"]), float(el.attrib["font-size"]))
+        for el in root.findall(".//{http://www.w3.org/2000/svg}text")
+        if float(el.attrib["y"]) == axis_y + 24
+        and el.attrib.get("text-anchor") == "middle"
+    )
+    assert len(ticks) >= 3
+    assert all(size >= 20 for _, size in ticks)
+    assert all((b[0] - a[0]) * 900 / wide_stats.width >= 38 for a, b in zip(ticks, ticks[1:]))
+
+
+def test_axis_unit_stays_inside_canvas_for_large_timestamps():
+    from waveview import Diagram
+    from waveview.layout import text_width
+    from waveview.svg import render_with_stats
+
+    d = Diagram(end="1000000000000ns", timescale="ns", width=900)
+    d.wire("s", init=0)
+    svg, stats = render_with_stats(d)
+    root = ET.fromstring(svg)
+    unit = next(
+        el for el in root.findall(".//{http://www.w3.org/2000/svg}text")
+        if el.text == "ns"
+    )
+    right = float(unit.attrib["x"]) + text_width("ns", 10, mono=True)
+    assert right + 20 <= stats.width + 0.01
+    assert any(driver["kind"] == "axis" for driver in stats.width_drivers)
+
+
 @pytest.mark.parametrize("theme", sorted(THEMES))
 def test_note_and_caption_render_across_themes_and_expand_canvas(theme):
     from waveview import Diagram
@@ -210,7 +287,8 @@ def test_note_and_caption_render_across_themes_and_expand_canvas(theme):
             d.note(data, "15ns", "Payload")
             d.caption(
                 "Note 1: Valid transaction occurs when req == 1 & clk rises.",
-                "Note 2: A very long explanatory footer line designed to expand canvas width cleanly.",
+                "Note 2: A very long explanatory footer line designed to expand canvas width cleanly. "
+                "This second sentence makes the caption wider than the default canvas.",
             )
         return d
 
@@ -558,6 +636,10 @@ def test_font_metrics_table_and_text_width():
     assert metrics_for(("Iosevka Aile",)).advance is None
     assert metrics_for(("JetBrainsMono Nerd Font",)).advance == 0.6
     assert metrics_for(("Some Unknown Sans",)).advance is None
+
+    unknown = metrics_for(("Some Unknown Sans",))
+    assert text_width("Timing", 10, metrics=unknown) > text_width("Timing", 10)
+    assert text_width("e\u0301", 10, metrics=unknown) == text_width("e", 10, metrics=unknown)
 
     narrow = metrics_for(("Iosevka", "LXGW WenKai Mono"))
     assert text_width("ABCD", 10, metrics=narrow) == 20.0

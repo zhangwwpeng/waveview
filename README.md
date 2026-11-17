@@ -33,7 +33,7 @@ print(d.describe())
   - 支持 `start`/`stop`/`gated` 与 `idle=0|1`，以及在时间流中动态调用 `clk.enable()` / `clk.disable()`（适配 SPI `SCLK`、I2C `SCL` 等）
 - **完整的数字信号与分组**：
   - `wire` 支持 `0`、`1`、`"x"`（不定态斜线填充）、`"z"`（高阻中心虚线）
-  - `bus` 支持自动位宽校验（含 `"0x..."` / `"0b..."` 字符串字面量等价解析与 `0x...` 整数一致判等）、`hex`/`dec`/`bin` 格式化（可用 `pad=False` 省略前导零），或任意状态名字符串；支持 `Diagram(..., width=900)` 自适应目标画布宽（保留不截断硬约束并在 `width_drivers` 中报告撑宽原因），或按段宽自动展宽（总宽度默认上限 `max_width=2400`，可传 `None` 放开）
+  - `bus` 支持自动位宽校验（含 `"0x..."` / `"0b..."` 字符串字面量等价解析与 `0x...` 整数一致判等）、`hex`/`dec`/`bin` 格式化（可用 `pad=False` 省略前导零），或任意状态名字符串；自动布局让短时钟图至少达到约 640px、长时序图优先控制在约 900px，支持 `Diagram(..., width=900)` 指定目标画布宽（超出目标的原因会列在 `width_drivers` 中），自动缩放的总宽度默认上限为 `max_width=2400`（可传 `None` 放开）
   - `with d.group("名称"):` 支持多级嵌套左侧括号分组
 - **丰富的标注与自动防重叠排版**：
   - `d.arrow(src, dst, "...")`：因果曲线箭头（支持信号跳变 `e1.valid`、时钟锚点 `clk.posedge(2)` 及 `(row, TimeRef)` 二元组如 `(ready, e_hs)`），自动避让总线值、高亮标注与其他箭头文字
@@ -42,6 +42,7 @@ print(d.describe())
   - `d.region(sig, start, end, "...")`：区间高亮框
   - `d.marker(at, "...")`：全行虚线标记（密集标记自动错层）
   - `d.measure(start, end, "...")`：时段双向标注（互不重叠的测量自动复用同一行）
+- **长总线值**：触及画布宽度上限时，标签保留首尾并用省略号提示截断；悬停在 SVG 标签上可查看完整值，`truncated_labels` 仍会报告截断。
 - **时钟边沿锚点与 `tco` 输出延迟**：支持 `clk.posedge(n)` / `clk.negedge(n)` / `sig.at(...)` / `d.point(...)` 非推进式锚点定位，以及 `d.clock(..., tco="1.5ns")` / `d.posedge(clk, tco=...)` 表达触发器传播延时。
 - **三套高对比主题与自动终端字体同步**：内置 `bamboo`（竹林青瓷，默认）、`light`（浅色文档）、`dark`（深色夜景），同一页面嵌入多张不同主题 SVG 时 `<defs>` 互不串色；未显式指定 `Diagram(..., font=...)` 时会自动读取本机 Kitty `kitty.conf` 中的 `font_family` 与中文 `symbol_map` 字体并前置到 SVG 字体栈，无 Kitty 配置时自动回退内置系统字体（也可用 `font="default"` 或 `WAVEVIEW_FONT` 覆盖）；首选字体为已知等宽字体（含 Iosevka 等 0.5em 窄字体）时按真实字宽排版，画布更紧凑。
 - **多端渲染与核对闭环**：

@@ -254,9 +254,15 @@ def _render_with_stats(d: Diagram) -> tuple[str, RenderStats]:
 
     # ---- axis ticks ----
     unit_x = x_end + 8
+    display_ratio = max(1.0, lay.width / 900.0)
+    axis_size = min(22.0, 10.0 * display_ratio) if display_ratio >= 1.3 else 10
+    tick_y = axis_y + (24 if display_ratio >= 1.3 else 16)
+    unit_y = axis_y + (24 if display_ratio >= 1.3 else 4)
     if lay.scale > 0 and tm.visible():
         unit = TIME_UNITS[d.timescale]
-        step = _nice_step(40 / lay.scale / float(unit)) * float(unit)
+        # On a wide SVG shown at terminal width, 40 native pixels become a
+        # dense cluster. Preserve roughly the same visible tick spacing.
+        step = _nice_step(40 * display_ratio / lay.scale / float(unit)) * float(unit)
         step_f = Fraction(str(step))
         step_in_unit = float(step_f / unit)
         tick_digits = max(3, -math.floor(math.log10(step_in_unit)) + 1) if step_in_unit > 0 else 3
@@ -264,7 +270,7 @@ def _render_with_stats(d: Diagram) -> tuple[str, RenderStats]:
         sample_ticks = [t for t in (last_tick, last_tick - step_f) if t >= 0]
         need_px = (
             max(
-                text_width(format_time(t, d.timescale, digits=tick_digits)[: -len(d.timescale)], 10, mono=True)
+                text_width(format_time(t, d.timescale, digits=tick_digits)[: -len(d.timescale)], axis_size, mono=True)
                 for t in sample_ticks
             )
             + 6.0
@@ -281,11 +287,20 @@ def _render_with_stats(d: Diagram) -> tuple[str, RenderStats]:
                 if not any(abs(x - tm.x(g.start)) < 14 or abs(x - tm.x(g.end)) < 14 for g in lay.gaps) or t == a:
                     cv.line(x, axis_y, x, axis_y + 4, c["muted"], width=1)
                     label = format_time(t, d.timescale, digits=tick_digits)[: -len(d.timescale)]
-                    cv.text(x, axis_y + 16, label, c["muted"], size=10, anchor="middle", mono=True)
+                    cv.text(x, tick_y, label, c["muted"], size=axis_size, anchor="middle", mono=True)
                     # Keep the unit suffix clear of a tick label centred near the right end.
-                    unit_x = max(unit_x, x + text_width(label, 10, mono=True) / 2 + 4)
+                    unit_x = max(unit_x, x + text_width(label, axis_size, mono=True) / 2 + 4)
                 k += 1
-    cv.text(unit_x, axis_y + 4, d.timescale, c["muted"], size=10, mono=True)
+    cv.text(unit_x, unit_y, d.timescale, c["muted"], size=axis_size, mono=True)
+    unit_right = unit_x + text_width(d.timescale, axis_size, mono=True)
+    axis_right = max(width, unit_right) if stats.hit_width_cap else unit_right + PAD
+    if axis_right > width:
+        width = axis_right
+        stats.width = round(width, 2)
+        if d.width is not None and axis_right > d.width + 0.05:
+            stats.width_drivers.append(
+                {"kind": "axis", "min_width": round(axis_right, 2)}
+            )
 
     # ---- markers ----
     marker_xs: list[float] = []
@@ -588,8 +603,8 @@ def _draw_bus(
                     }
                 )
             continue
-        while label and text_width(label, VALUE_SIZE, mono=True) > room:
-            label = label[:-2] + "…" if len(label) > 2 else ""
+        if text_width(label, VALUE_SIZE, mono=True) > room:
+            label = _elide_middle(label, room)
         if not label:
             if stats is not None:
                 stats.dropped_labels.append(
@@ -613,6 +628,8 @@ def _draw_bus(
                 }
             )
         cx = (bx1 + bx2) / 2
+        if label != raw_label:
+            cv.add(f"<g><title>{escape(raw_label)}</title>")
         cv.text(
             cx,
             b.mid + 4,
@@ -623,7 +640,28 @@ def _draw_bus(
             mono=True,
             weight="500",
         )
+        if label != raw_label:
+            cv.add("</g>")
         bus_labels.append((cx, b.mid + 2.1, text_width(label, VALUE_SIZE, mono=True) / 2, BUS_LABEL_HALF_H))
+
+
+def _elide_middle(label: str, room: float) -> str:
+    """Fit a bus value while retaining both its identifying prefix and suffix."""
+    if text_width("…", VALUE_SIZE, mono=True) > room:
+        return ""
+    lo, hi = 0, len(label)
+    while lo < hi:
+        keep = (lo + hi + 1) // 2
+        left = (keep + 1) // 2
+        right = keep // 2
+        candidate = label[:left] + "…" + (label[-right:] if right else "")
+        if text_width(candidate, VALUE_SIZE, mono=True) <= room:
+            lo = keep
+        else:
+            hi = keep - 1
+    left = (lo + 1) // 2
+    right = lo // 2
+    return label[:left] + "…" + (label[-right:] if right else "")
 
 
 def _arrow_anchor_y(b: RowBox, row: Row, time: Fraction) -> float:

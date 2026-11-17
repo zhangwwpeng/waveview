@@ -59,6 +59,7 @@ class FontMetrics:
     advance: float | None = None
     cjk: float = 1.04
     family: str | None = None
+    safety: float = 1.0
 
 
 DEFAULT_METRICS = FontMetrics()
@@ -118,7 +119,9 @@ def metrics_for(families: Sequence[str]) -> FontMetrics:
     key = re.sub(r"[^0-9a-z]", "", primary.lower())
     match = max((p for p in _KNOWN_ADVANCES if key.startswith(p)), key=len, default=None)
     if match is None or any(m in key for m in _PROPORTIONAL_MARKERS):
-        return DEFAULT_METRICS
+        # An explicitly selected but unfamiliar face may be wider than the
+        # system fallback used for our proportional estimate.
+        return FontMetrics(family=primary, safety=1.1)
     advance = _KNOWN_ADVANCES[match]
     if "extended" in key and match.startswith(_EXTENDED_BASES):
         advance = 0.6

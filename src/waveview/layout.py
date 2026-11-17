@@ -32,6 +32,8 @@ INDENT = 14
 LANE_H = 26
 AXIS_H = 32
 GAP_W = 20
+DEFAULT_MIN_WIDTH = 640
+DEFAULT_TARGET_WIDTH = 900
 LABEL_SIZE = 12.5
 VALUE_SIZE = 11
 CAPTION_SIZE = 11
@@ -68,10 +70,14 @@ def text_width(s: str, size: float, mono: bool = False, metrics: FontMetrics | N
         # tight badges / label rails instead of the proportional SF Pro estimate.
         w = 0.0
         for ch in s:
+            if unicodedata.category(ch) in ("Mn", "Me", "Cf"):
+                continue
             w += size * (m.cjk if unicodedata.east_asian_width(ch) in ("W", "F") else m.advance)
-        return w
+        return w * m.safety
     w = 0.0
     for ch in s:
+        if unicodedata.category(ch) in ("Mn", "Me", "Cf"):
+            continue
         if unicodedata.east_asian_width(ch) in ("W", "F"):
             w += size * m.cjk
         elif ch in _WIDE_SYMBOLS:
@@ -82,7 +88,7 @@ def text_width(s: str, size: float, mono: bool = False, metrics: FontMetrics | N
             w += size * 0.34
         else:
             w += size * (0.63 if ch.isupper() or ch.isdigit() else 0.55)
-    return w
+    return w * m.safety
 
 
 def fmt(v: float) -> str:
@@ -200,7 +206,15 @@ def _resolve_scale(
         floor = (40.0 / float(visible_span)) if (d.width is not None and visible_span > 0) else 0.0
     else:
         half = float(min(min(c.duty, 1 - c.duty) * c.period for c in clocks))
-        default_scale, floor = 16 / half, 5 / half
+        floor = 5 / half
+        # Keep the usual clock spacing for short diagrams, but compress long
+        # timelines toward a terminal-friendly canvas before they are scaled
+        # down as a whole by an inline SVG viewer.
+        default_scale = max(
+            floor,
+            (DEFAULT_MIN_WIDTH - wave_base) / span,
+            min(16 / half, (DEFAULT_TARGET_WIDTH - wave_base) / span),
+        )
 
     # Widen until every bus value fits in its own visible sub-segment.
     bus_max_scale = 0.0
