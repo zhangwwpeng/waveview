@@ -171,7 +171,7 @@ function resolveTimeoutMs(): number {
 	const raw = process.env.WAVEVIEW_TIMEOUT_MS?.trim();
 	if (raw) {
 		const parsed = Number(raw);
-		if (Number.isSafeInteger(parsed) && parsed > 0) return parsed;
+		if (Number.isSafeInteger(parsed) && parsed > 0 && parsed <= 2_147_483_647) return parsed;
 	}
 	return DEFAULT_TIMEOUT_MS;
 }
@@ -192,7 +192,11 @@ export function renderWaveBlock(rawCode: string): string {
 	const code = dedentWaveCode(rawCode);
 	const cmd = resolveWaveviewCmd(REPO_ROOT);
 	const timeout = resolveTimeoutMs();
-	const key = JSON.stringify([cmd, process.env.WAVEVIEW_FONT, process.env.WAVEVIEW_KITTY_CONF, code]);
+	const key = JSON.stringify([
+		cmd, process.env.WAVEVIEW_FONT, process.env.WAVEVIEW_KITTY_CONF,
+		process.env.KITTY_CONFIG_DIRECTORY, process.env.XDG_CONFIG_HOME,
+		process.env.HOME, process.env.USERPROFILE, code,
+	]);
 	const hit = WAVE_CACHE.get(key);
 	if (hit !== undefined) return hit;
 
@@ -209,14 +213,21 @@ export function renderWaveBlock(rawCode: string): string {
 		return out;
 	}
 
-	const proc = spawnSync(cmd[0], cmd.slice(1), {
-		cwd: tmpdir(),
-		env: childEnv(),
-		input: code,
-		encoding: "utf-8",
-		timeout,
-		maxBuffer: 16 * 1024 * 1024,
-	});
+	let proc;
+	try {
+		proc = spawnSync(cmd[0], cmd.slice(1), {
+			cwd: tmpdir(),
+			env: childEnv(),
+			input: code,
+			encoding: "utf-8",
+			timeout,
+			maxBuffer: 16 * 1024 * 1024,
+		});
+	} catch (error) {
+		const out = failureBlock(error instanceof Error ? error.message : String(error), code);
+		cacheResult(FAILURE_CACHE, failKey, { out, expiresAt: Date.now() + FAILURE_TTL_MS });
+		return out;
+	}
 
 	const stdout = proc.stdout ?? "";
 	const stderr = proc.stderr ?? "";

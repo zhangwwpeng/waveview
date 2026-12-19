@@ -1,5 +1,7 @@
 """Reproducible timing and layout checks with an independent integer-time model."""
 
+import io
+import json
 import os
 import random
 import runpy
@@ -8,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from waveview import Diagram
+from waveview import Diagram, WaveError
+from waveview.cli import main as cli_main
 
 
 @pytest.mark.parametrize("path", sorted(Path(__file__).with_name("scenarios").glob("*.py")), ids=lambda path: path.stem)
@@ -34,7 +37,7 @@ def test_random_diagram(seed):
         font=rng.choice(["default", "Iosevka", "JetBrains Mono"]),
         width=rng.choice([640, 900, 1169, 1170, 1800, 2400]),
     )
-    clock = diagram.clock("clk", period=period, phase=phase, duty=Fraction(high, period), idle=idle, gated=gated)
+    clock = diagram.clock("clk", period=period, phase=phase, duty=Fraction(high, period), idle=idle, gated=gated, tco=seed % period)
     if gated:
         for start, stop in windows:
             clock.enable(start).disable(stop)
@@ -82,6 +85,51 @@ def test_random_diagram(seed):
             index for index, time in expected if sum(change < time for change in changes) % 2
         ]
 
+        assert diagram.expect_handshake(clock, valid, ready, edge=kind, count=len(beats)) == beats
+
+    assert diagram.expect_stable(ready, 0, 120) == 1
+    with pytest.raises(WaveError, match="跳变"):
+        diagram.expect_stable(valid, 0, 120)
     assert diagram.to_svg() == diagram.to_svg()
     report = diagram.to_dict()
     assert report["ok"], (report["warnings"], report["layout_issues"])
+
+
+@pytest.mark.parametrize("use_event", [False, True], ids=["wait", "event"])
+def test_gated_handshake_cannot_move_to_delayed_update(use_event):
+    d = Diagram(end=30)
+    clk = d.clock("clk", period=10, tco=2, gated=True)
+    clk.enable(0)
+    d.wire("valid", init=1)
+    d.wire("ready", init=1)
+    d.wire("q", init=0)
+    wait = d.posedge(clk, 2)
+    ref = wait(q=1) if use_event else wait
+    assert d.expect_handshake(clk, "valid", "ready", at=ref)
+    if use_event:
+        assert d.sample(clk)[1]["signals"]["q"] == {"sampled": "0", "after": "1", "changed": True}
+    with pytest.raises(WaveError, match="触发沿类型不匹配"):
+        d.expect_handshake(clk, "valid", "ready", at=ref, edge="fall")
+    clk.disable(5).enable(12)
+    assert d.expect_handshake(clk, "valid", "ready", at=12)
+    with pytest.raises(WaveError, match="10ns.*触发沿已消失"):
+        d.expect_handshake(clk, "valid", "ready", at=ref)
+
+
+def test_initial_gap_filtered_summary(monkeypatch, capsys):
+    script = """from waveview import Diagram
+d = Diagram(end=60)
+clk = d.clock("clk", period=10)
+d.clock("other", period=12)
+d.wire("valid", init=1)
+d.wire("ready", init=1)
+d.gap(20)
+d.expect_handshake(clk, "valid", "ready", at=10, include_gaps=True)
+"""
+    monkeypatch.setattr("sys.stdin", io.StringIO(script))
+    args = ["check", "-", "--clock", "clk", "--signals", "valid", "--summary", "--strict", "-f", "json"]
+    assert cli_main(args) == 0
+    info = json.loads(capsys.readouterr().out)
+    assert [row["name"] for row in info["clocks"]] == ["clk"]
+    assert [row["name"] for row in info["signals"]] == ["valid"]
+    assert "clock_samples" not in info and "steps" not in info

@@ -57,7 +57,7 @@ Event handles & non-mutating `Point` / `TimeRef` anchors (**no hardcoded `"30ns"
 - `d.note(target: Point, label: str)` or `d.note(row: Row | str, at: TimeRef, label: str)` — single-point callout dot + leader line + pill badge (for concise on-wave notes without full-height marker lines). **Handshake rule:** avoid `d.note(e_hs.valid, ...)` if `valid` drops `1→0` at `e_hs` (dot lands on falling edge); anchor on `d.note(clk, e_hs, ...)` or steady `d.note(ready, e_hs, ...)` or use `d.marker(e_hs, ...)`.
 - `d.caption(*texts: str)` — explanatory footer note line(s) rendered below the bottom time axis (multiline strings split on `\n`; automatically expands SVG canvas height/width)
 - `d.describe() -> str` — chronological action playback (`old->new`).
-- `d.check() -> None` — emits `WaveWarning` if content exceeds `end` or any signal remains un-driven with `init="x"`.
+- `d.check() -> None` — emits `WaveWarning` if content exceeds `end`, a signal remains undriven with `init="x"`, or editing gated clock windows removes or renumbers a recorded assignment’s triggering edge.
 - `d.to_svg(*, id_prefix=None) -> str` / `d.to_png(scale=2) -> bytes` / `d.save(path, scale=2) -> None` (`.svg` or `.png`). Use distinct prefixes for repeated inline copies of identical content.
 
 ## 4. Self-Check & Timing Recognition API

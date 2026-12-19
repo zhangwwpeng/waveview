@@ -7,6 +7,7 @@ import warnings
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from fractions import Fraction
+from html import unescape
 from typing import TYPE_CHECKING, Any, Literal
 
 from .diagram import Event, Wait
@@ -162,13 +163,13 @@ def expect_handshake(
     actual = find_handshakes(d, clock, v_sig, r_sig, edge=edge, active=active, include_gaps=include_gaps)
 
     if at is not None:
-        if (
-            isinstance(at, (Event, Wait))
-            and at._edge_clock is clock
-            and at._edge_time is not None
-            and clock._edge_kind_at(at._edge_time) == edge
-        ):
+        if isinstance(at, (Event, Wait)) and at._edge_clock is clock and at._edge_time is not None:
             edge_t = at._edge_time
+            kind = clock._edge_kind_at(edge_t)
+            if kind is None:
+                raise WaveError(f'时钟 "{clock.name}" 在 {format_time(edge_t, d.timescale)} 的触发沿已消失，请检查门控窗口')
+            if kind != edge:
+                raise WaveError(f'时钟 "{clock.name}" 在 {format_time(edge_t, d.timescale)} 的触发沿类型不匹配，期望 {edge}，实际 {kind}')
         else:
             raw_t = d._resolve(at)
             if raw_t < 0:
@@ -277,6 +278,7 @@ def _check_svg_text(
     width = float(root.attrib["width"])
     height = float(root.attrib["height"])
     metrics = diagram._fonts.metrics
+    mono_family = unescape(diagram._fonts.mono)
     clipped = []
     ticks = []
     for element in root.iter("{http://www.w3.org/2000/svg}text"):
@@ -285,7 +287,7 @@ def _check_svg_text(
             continue
         size = float(element.attrib["font-size"])
         baseline = float(element.attrib["y"])
-        mono = element.get("font-family") == diagram._fonts.mono
+        mono = element.get("font-family") == mono_family
         span = text_width(label, size, mono=mono, metrics=metrics)
         anchor = element.get("text-anchor", "start")
         left = float(element.attrib["x"]) - {"start": 0, "middle": 0.5, "end": 1}[anchor] * span

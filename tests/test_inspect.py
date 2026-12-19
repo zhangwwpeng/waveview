@@ -827,3 +827,32 @@ def test_target_width_and_width_drivers():
     kinds = {drv["kind"] for drv in cap_info["canvas"]["width_drivers"]}
     assert "caption" in kinds
     assert "title" in kinds
+
+
+@pytest.mark.parametrize("use_event", [False, True], ids=["wait", "event"])
+@pytest.mark.parametrize("edge,opposite", [("rise", "fall"), ("fall", "rise")])
+def test_handshake_uses_trigger_even_when_tco_reaches_opposite_edge(use_event, edge, opposite):
+    d = Diagram(end=30)
+    clk = d.clock("clk", period=10)
+    d.wire("valid", init=1)
+    d.wire("ready", init=1)
+    d.wire("q", init=0)
+    wait = (d.posedge if edge == "rise" else d.negedge)(clk, tco=5)
+    ref = wait(q=1) if use_event else wait
+    assert d.expect_handshake(clk, "valid", "ready", at=ref, edge=edge)
+    with pytest.raises(WaveError, match=f"触发沿类型不匹配.*{opposite}.*{edge}"):
+        d.expect_handshake(clk, "valid", "ready", at=ref, edge=opposite)
+
+
+def test_svg_check_uses_mono_metrics_for_escaped_font():
+    from waveview.inspect import _check_svg_text
+    from waveview.layout import text_width
+
+    d = Diagram(font="A & B <C>")
+    root = ET.fromstring(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30">'
+        f'<text font-family="{d._fonts.mono}" x="0" y="15" font-size="10">iiiiiiii</text></svg>'
+    )
+    _, clipped = _check_svg_text(root, d, 0)
+    span = text_width("iiiiiiii", 10, mono=True, metrics=d._fonts.metrics)
+    assert clipped[0]["overflow_px"] == {"right": round(span - 40, 2)}

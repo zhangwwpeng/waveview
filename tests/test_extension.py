@@ -41,7 +41,7 @@ def _run_node(script: str, extra_env: dict[str, str] | None = None) -> dict:
     if extra_env:
         env.update(extra_env)
     proc = subprocess.run(
-        [node, "--no-warnings", "--input-type=module", "-e", script],
+        [node, "--experimental-strip-types", "--no-warnings", "--input-type=module", "-e", script],
         cwd=str(ROOT),
         env=env,
         capture_output=True,
@@ -217,3 +217,40 @@ console.log(JSON.stringify({{ out }}));
     out = res["out"]
     assert out.startswith("```svg\n<svg")
     assert "'Iosevka', 'LXGW WenKai Mono', " in out
+
+
+def test_waveview_ts_timeout_bounds_spawn_exception_and_directory_caches():
+    result = _run_node(f"""
+import childProcess from "node:child_process";
+import {{ syncBuiltinESMExports }} from "node:module";
+import * as ext from {json.dumps(EXT.as_uri())};
+process.env.WAVEVIEW_BIN = "/mock/waveview";
+const timeouts = [];
+childProcess.spawnSync = (_, args, options) => {{
+  timeouts.push(options.timeout);
+  if (options.input === "fail") throw new RangeError("spawn failed " + timeouts.length);
+  return {{ status: 0, stdout: "<svg>" + timeouts.length + "</svg>" }};
+}};
+syncBuiltinESMExports();
+process.env.WAVEVIEW_TIMEOUT_MS = "2147483647";
+ext.renderWaveBlock("limit");
+process.env.WAVEVIEW_TIMEOUT_MS = "2147483648";
+const outputs = [];
+function render() {{
+  const pair = [ext.renderWaveBlock("ok"), ext.renderWaveBlock("fail")];
+  outputs.push(pair);
+  ext.renderWaveBlock("ok");
+  ext.renderWaveBlock("fail");
+}}
+render();
+for (const key of ["KITTY_CONFIG_DIRECTORY", "XDG_CONFIG_HOME", "HOME", "USERPROFILE"]) {{
+  process.env[key] = "/changed/" + key;
+  render();
+}}
+console.log(JSON.stringify({{ timeouts, outputs }}));
+""")
+    assert result["timeouts"] == [2_147_483_647] + [8000] * 10
+    for idx, (success, failure) in enumerate(result["outputs"], 1):
+        assert f"<svg>{2 * idx}</svg>" in success
+        assert f"渲染失败：spawn failed {2 * idx + 1}" in failure
+        assert "```python\nfail" in failure

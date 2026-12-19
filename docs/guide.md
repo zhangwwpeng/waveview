@@ -321,9 +321,10 @@ png_bytes = d.to_png(scale=2)          # 获取 PNG 二进制字节流
 ### 8.3 文本校对、AI 自检与时序采样
 
 - **`d.describe()`**：生成按时间严格排序的文本剧本，方便 Diff 审阅或交给大模型二次校对时序语义是否符合预期。它会列出标题、时钟参数（含门控窗口与空闲电平）、初值、每一步的状态前后对比 `old→new`（即使使用乱序 `d.at()` 也准确反映变化前值）、`gap` 与全部标注。
-- **`d.check()`**：在 `to_svg()` / `to_png()` / `save()` 时自动运行，对两类常见失误发出 `WaveWarning`：
+- **`d.check()`**：在 `to_svg()` / `to_png()` / `save()` 时自动运行，对三类常见失误发出 `WaveWarning`：
   1. 有事件或标注超出了手动设置的 `end`；
   2. 某信号从未被赋值过且初值为 `"x"`（整行全是未知阴影）。
+  3. 修改门控时钟的启停窗口后，已记录赋值的触发沿消失或编号发生变化。
 - **`d.sample(clk, edge="rise", *, include_gaps=False)`**：按时钟有效边沿逐拍采样全部信号，返回 `[{"edge": 1, "time": "0ns", "time_s": 0.0, "signals": {name: {"sampled": ..., "after": ..., "changed": bool}}}, ...]`，其中 `sampled` 为边沿到达前一瞬间的值（触发器采样值），`after` 为边沿后的更新值。
 - **`d.handshakes(clk, valid, ready, *, edge="rise", active=1, include_gaps=False)` / `d.expect_handshake(..., include_gaps=False)`** 按 `sampled` 值查找或断言握手。比较使用归一化后的信号值，十进制总线上的字符串标签 `"1"` 与整数 `1` 不相等。断言的采样沿必须位于 `[0, d.end)`。默认跳过 `gap` 内部的不可见边沿，`include_gaps=True` 只恢复这些边沿，仍不包含 `d.end`。
 - **`d.expect_stable(...)`** 检查等待窗口内载荷是否保持稳定，默认禁止 `x` / `z`。

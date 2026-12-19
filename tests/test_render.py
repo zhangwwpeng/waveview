@@ -823,3 +823,30 @@ def text_width_of(s: str) -> float:
     from waveview.layout import text_width
 
     return text_width(s, 10, mono=True)
+
+
+def test_badge_expansion_updates_caption_divider_and_width_drivers(monkeypatch):
+    from waveview import Diagram
+    from waveview.layout import PAD
+    from waveview.svg import Canvas, render_with_stats
+
+    original = Canvas.text
+
+    def extra_padding(self, *args, **kwargs):
+        if kwargs.get("bg"):
+            kwargs["pad_x"] = 100
+        original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Canvas, "text", extra_padding)
+    d = Diagram(end="1000000000000ns", width=900)
+    d.wire("s", init=0)
+    d.marker("1000000000000ns", "marker")
+    d.caption("a" * 145)  # Wider than the target, narrower than the axis.
+    svg, stats = render_with_stats(d)
+    root = ET.fromstring(svg)
+    divider = root.findall("./{*}line")[-1]
+    assert float(divider.attrib["x2"]) == pytest.approx(float(root.attrib["width"]) - PAD)
+    assert stats.width_drivers[0] == {"kind": "badge", "min_width": stats.width}
+    assert [item["kind"] for item in stats.width_drivers] == ["badge", "axis", "caption"]
+    widths = [item["min_width"] for item in stats.width_drivers]
+    assert widths == sorted(widths, reverse=True)

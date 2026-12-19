@@ -15,6 +15,7 @@ jobs:
           SERVER: ${{ gitea.server_url }}
           REPOSITORY: ${{ gitea.repository }}
           REVISION: ${{ gitea.sha }}
+          PR_NUMBER: ${{ gitea.event.pull_request.number }}
           TOKEN: ${{ gitea.token }}
         run: |
           set -eu
@@ -27,18 +28,31 @@ jobs:
             export GIT_CONFIG_VALUE_0
           fi
           unset TOKEN
-          GIT_TERMINAL_PROMPT=0 git -C src fetch --depth 1 origin "$REVISION"
+          export GIT_TERMINAL_PROMPT=0
+          if ! git -C src fetch --depth 1 origin "$REVISION"; then
+            test -n "$PR_NUMBER"
+            git -C src fetch --depth 1 origin "refs/pull/$PR_NUMBER/head"
+          fi
           git -C src checkout --detach FETCH_HEAD
           test "$(git -C src rev-parse HEAD)" = "$REVISION"
+      - name: Require Node >= 22.6
+        run: |
+          node -e '
+            const [major, minor] = process.versions.node.split(".").map(Number)
+            if (major < 22 || (major === 22 && minor < 6)) {
+              console.error("Node >= 22.6 required, found " + process.version)
+              process.exit(1)
+            }
+          '
       - name: Install dependencies
         working-directory: src
         run: uv sync --locked
       - name: Ruff
         working-directory: src
-        run: uvx ruff check src tests examples
+        run: uvx ruff@0.17.8 check src tests examples
       - name: Pyright
         working-directory: src
-        run: uvx pyright src
+        run: uvx pyright@1.1.414 --pythonversion 3.12 src
       - name: Pytest
         working-directory: src
         run: uv run pytest -q

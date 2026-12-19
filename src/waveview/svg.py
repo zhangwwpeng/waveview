@@ -421,6 +421,14 @@ def _render_with_stats(d: Diagram, id_prefix: str | None) -> tuple[str, RenderSt
                 stats,
             )
 
+    if cv.max_right + PAD > width + 0.05:
+        # Safety net: never let a placed badge spill past the viewBox.
+        width = cv.max_right + PAD
+        stats.width = round(width, 2)
+        if d.width is not None and width > d.width + 0.05:
+            stats.width_drivers.append({"kind": "badge", "min_width": stats.width})
+    stats.width_drivers.sort(key=lambda item: item["min_width"], reverse=True)
+
     # ---- footer captions ----
     if lay.captions_top is not None:
         cv.line(PAD, lay.captions_top - 6, width - PAD, lay.captions_top - 6, c["border"], width=1, opacity=0.5)
@@ -454,10 +462,6 @@ def _render_with_stats(d: Diagram, id_prefix: str | None) -> tuple[str, RenderSt
         f'<path d="M0,1.6 L10,5 L0,8.4 L2.3,5 z" fill="{c["measure"]}"/></marker>'
         "</defs>"
     )
-    if cv.max_right + PAD > width + 0.05:
-        # Safety net: never let a placed badge spill past the viewBox.
-        width = cv.max_right + PAD
-        stats.width = round(width, 2)
     title = d.title or "时序图"
     description = "，".join(row.label for row in d.rows)
     description = " ".join([f"0–{format_time(end, d.timescale)} {description}", *d.captions])
