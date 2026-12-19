@@ -942,6 +942,7 @@ def test_badge_expansion_updates_caption_divider_and_width_drivers(monkeypatch):
     assert float(divider.attrib["x2"]) == pytest.approx(
         float(root.attrib["width"]) - PAD
     )
+    assert f"徽章过宽 (需 ≥{stats.width:g}px)" in d.inspect("text")
     assert stats.width_drivers[0] == {"kind": "badge", "min_width": stats.width}
     assert [item["kind"] for item in stats.width_drivers] == [
         "badge",

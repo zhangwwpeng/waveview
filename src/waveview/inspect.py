@@ -49,6 +49,8 @@ def _format_width_driver(drv: dict[str, Any]) -> str:
         return f"标题过长 (需 ≥{min_w:g}px)"
     if kind == "note":
         return f'注释过长 {drv["row"]}="{drv["value"]}" (需 ≥{min_w:g}px)'
+    if kind == "badge":
+        return f"徽章过宽 (需 ≥{min_w:g}px)"
     if kind == "marker":
         return f'标记过长 "{drv["value"]}" (需 ≥{min_w:g}px)'
     return f"{kind} (需 ≥{min_w:g}px)"

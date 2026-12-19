@@ -15,6 +15,7 @@ jobs:
           SERVER: ${{ gitea.server_url }}
           REPOSITORY: ${{ gitea.repository }}
           REVISION: ${{ gitea.sha }}
+          REF: ${{ gitea.ref }}
           PR_NUMBER: ${{ gitea.event.pull_request.number }}
           TOKEN: ${{ gitea.token }}
         run: |
@@ -30,8 +31,14 @@ jobs:
           unset TOKEN
           export GIT_TERMINAL_PROMPT=0
           if ! git -C src fetch --depth 1 origin "$REVISION"; then
-            test -n "$PR_NUMBER"
-            git -C src fetch --depth 1 origin "refs/pull/$PR_NUMBER/head"
+            if [ -n "$PR_NUMBER" ]; then
+              REF="refs/pull/$PR_NUMBER/head"
+            fi
+            case "$REF" in
+              refs/*) git check-ref-format "$REF" ;;
+              *) echo "Missing or invalid checkout ref" >&2; exit 1 ;;
+            esac
+            git -C src fetch --depth 1 origin "$REF"
           fi
           git -C src checkout --detach FETCH_HEAD
           test "$(git -C src rev-parse HEAD)" = "$REVISION"

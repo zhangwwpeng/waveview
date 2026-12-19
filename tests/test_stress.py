@@ -37,11 +37,13 @@ def test_random_diagram(seed):
         (rng.randrange(12), rng.randrange(30, 50)),
         (rng.randrange(55, 72), rng.randrange(99, 120)),
     ]
+    end = 120 + 2 * period
+    windows.append((120, end))
     unit = rng.choice(["ps", "ns", "us", "ms"])
     diagram = Diagram(
         title=f"回归 <{seed}> & timing",
         timescale=unit,
-        end=120,
+        end=end,
         theme=rng.choice(["light", "dark", "bamboo"]),
         font=rng.choice(["default", "Iosevka", "JetBrains Mono"]),
         width=rng.choice([640, 900, 1169, 1170, 1800, 2400]),
@@ -60,6 +62,7 @@ def test_random_diagram(seed):
             clock.enable(start).disable(stop)
     valid = diagram.wire("valid", init=0)
     ready = diagram.wire("ready", init=1)
+    q = diagram.wire("q", init=0)
     diagram.bus("state", init="IDLE")
     gaps = [
         (rng.randint(18, 25), rng.randint(30, 36)),
@@ -79,6 +82,16 @@ def test_random_diagram(seed):
         for start, stop in gaps:
             if time == start:
                 diagram.gap(stop - start)
+    diagram.at(120)
+    diagram.posedge(clock)(q=1)
+    step = diagram.steps[-1]
+    assert step.edge_clock is clock
+    assert step.changes == [(q, 0, 1)]
+    assert step.edge_time is not None
+    assert step.time - step.edge_time == clock.tco
+    if seed % period:
+        assert step.time > step.edge_time
+
     diagram.marker(60, "启动")
     diagram.measure(40, 70, "延迟")
     diagram.region(ready, 40, 70, "响应窗口")
@@ -94,7 +107,7 @@ def test_random_diagram(seed):
     for kind, target in [("rise", 1), ("fall", 0)]:
         edges = [
             time
-            for time in range(120)
+            for time in range(end)
             if level(time - 1) != target and level(time) == target
         ]
         expected = [
