@@ -29,7 +29,10 @@ def _ensure_utf8_stdio() -> None:
         enc = getattr(stream, "encoding", "") or ""
         if callable(reconf) and enc.lower().replace("-", "") != "utf8":
             try:
-                reconf(encoding="utf-8", errors="strict" if stream is sys.stdin else "replace")
+                reconf(
+                    encoding="utf-8",
+                    errors="strict" if stream is sys.stdin else "replace",
+                )
             except OSError:
                 pass
 
@@ -89,7 +92,9 @@ def _extract_blocks(raw: str, filename: str) -> list[tuple[str, str]]:
             return [(filename, dedented)]
 
     fences = _scan_top_level_fences(raw)
-    wave_blocks = [body for _, head, body in fences if head in ("python_wave", "waveview")]
+    wave_blocks = [
+        body for _, head, body in fences if head in ("python_wave", "waveview")
+    ]
     if wave_blocks:
         return _numbered_blocks(wave_blocks, filename)
 
@@ -146,8 +151,13 @@ def _cmd_check(args: argparse.Namespace) -> int:
     for label, code in blocks:
         try:
             d, exec_warnings = _run_diagram_code(code, label)
-            info = to_dict(d, extra_warnings=exec_warnings, summary=args.summary,
-                           clock_names=args.clock, signal_names=args.signals)
+            info = to_dict(
+                d,
+                extra_warnings=exec_warnings,
+                summary=args.summary,
+                clock_names=args.clock,
+                signal_names=args.signals,
+            )
             if not info["svg_valid"]:
                 any_error = True
             if not info["ok"]:
@@ -156,7 +166,9 @@ def _cmd_check(args: argparse.Namespace) -> int:
         except SystemExit as exc:
             any_error = True
             detail = "0" if exc.code is None else str(exc.code)
-            print(f"[{label}] SystemExit: 脚本调用了 sys.exit({detail})", file=sys.stderr)
+            print(
+                f"[{label}] SystemExit: 脚本调用了 sys.exit({detail})", file=sys.stderr
+            )
         except Exception as exc:
             any_error = True
             if isinstance(exc, (WaveError, SyntaxError)):
@@ -166,7 +178,9 @@ def _cmd_check(args: argparse.Namespace) -> int:
 
     if reports:
         if args.format == "json":
-            payload = reports[0][1] if len(reports) == 1 else [info for _, info in reports]
+            payload = (
+                reports[0][1] if len(reports) == 1 else [info for _, info in reports]
+            )
             print(json.dumps(payload, ensure_ascii=False, indent=2))
         else:
             chunks = [format_report(diagram, info) for diagram, info in reports]
@@ -229,23 +243,42 @@ def main(argv: Sequence[str] | None = None) -> int:
         "check",
         help="验证渲染与排版并输出结构化时序报告（支持 .py、stdin 或 ```python_wave 围栏文本）",
     )
-    p_check.add_argument("source", nargs="?", default="-", help="脚本路径，或 '-' 从标准输入读取")
-    p_check.add_argument("-f", "--format", choices=("text", "json"), default="text", help="输出格式")
-    p_check.add_argument("--strict", action="store_true", help="出现任何告警或排版问题时返回非 0 退出码")
-    p_check.add_argument("--summary", action="store_true", help="只输出诊断和信号统计，省略逐拍采样表")
-    p_check.add_argument("--clock", action="append", metavar="NAME", help="选择采样时钟，可重复指定")
-    p_check.add_argument("--signals", action="append", metavar="NAMES", help="选择信号，以逗号分隔，可重复指定")
+    p_check.add_argument(
+        "source", nargs="?", default="-", help="脚本路径，或 '-' 从标准输入读取"
+    )
+    p_check.add_argument(
+        "-f", "--format", choices=("text", "json"), default="text", help="输出格式"
+    )
+    p_check.add_argument(
+        "--strict", action="store_true", help="出现任何告警或排版问题时返回非 0 退出码"
+    )
+    p_check.add_argument(
+        "--summary", action="store_true", help="只输出诊断和信号统计，省略逐拍采样表"
+    )
+    p_check.add_argument(
+        "--clock", action="append", metavar="NAME", help="选择采样时钟，可重复指定"
+    )
+    p_check.add_argument(
+        "--signals",
+        action="append",
+        metavar="NAMES",
+        help="选择信号，以逗号分隔，可重复指定",
+    )
     p_check.set_defaults(func=_cmd_check)
 
     p_render = sub.add_parser("render", help="运行脚本并输出 SVG 或 PNG")
-    p_render.add_argument("source", nargs="?", default="-", help="脚本路径，或 '-' 从标准输入读取")
+    p_render.add_argument(
+        "source", nargs="?", default="-", help="脚本路径，或 '-' 从标准输入读取"
+    )
     p_render.add_argument(
         "-o",
         "--output",
         default="-",
         help="输出路径（.svg 或 .png；'-' 或省略时输出 SVG 到标准输出）",
     )
-    p_render.add_argument("--scale", type=float, default=2.0, help="PNG 缩放倍数（默认 2）")
+    p_render.add_argument(
+        "--scale", type=float, default=2.0, help="PNG 缩放倍数（默认 2）"
+    )
     p_render.set_defaults(func=_cmd_render)
 
     args = parser.parse_args(argv)

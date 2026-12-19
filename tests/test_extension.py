@@ -19,7 +19,9 @@ EXT = ROOT / "extensions" / "waveview.ts"
 
 
 def _find_node() -> str | None:
-    node = shutil.which("node") or ("/opt/homebrew/bin/node" if Path("/opt/homebrew/bin/node").exists() else None)
+    node = shutil.which("node") or (
+        "/opt/homebrew/bin/node" if Path("/opt/homebrew/bin/node").exists() else None
+    )
     if not node:
         return None
     ver = subprocess.run([node, "-v"], capture_output=True, text=True, check=False)
@@ -41,14 +43,23 @@ def _run_node(script: str, extra_env: dict[str, str] | None = None) -> dict:
     if extra_env:
         env.update(extra_env)
     proc = subprocess.run(
-        [node, "--experimental-strip-types", "--no-warnings", "--input-type=module", "-e", script],
+        [
+            node,
+            "--experimental-strip-types",
+            "--no-warnings",
+            "--input-type=module",
+            "-e",
+            script,
+        ],
         cwd=str(ROOT),
         env=env,
         capture_output=True,
         text=True,
         check=False,
     )
-    assert proc.returncode == 0, f"node failed:\nstdout={proc.stdout}\nstderr={proc.stderr}"
+    assert proc.returncode == 0, (
+        f"node failed:\nstdout={proc.stdout}\nstderr={proc.stderr}"
+    )
     return json.loads(proc.stdout)
 
 
@@ -190,7 +201,10 @@ console.log(JSON.stringify({{
     assert "SECRET=None" in res["probeOut"]
     expected_tmp = os.path.realpath(tempfile.gettempdir())
     # Child cwd inside tmpdir should match resolved temp dir prefix:
-    assert f"PROBE:{expected_tmp}" in res["probeOut"] or f"PROBE:{tempfile.gettempdir().rstrip('/')}" in res["probeOut"]
+    assert (
+        f"PROBE:{expected_tmp}" in res["probeOut"]
+        or f"PROBE:{tempfile.gettempdir().rstrip('/')}" in res["probeOut"]
+    )
 
 
 def test_waveview_ts_inherits_kitty_font_conf(tmp_path: Path):

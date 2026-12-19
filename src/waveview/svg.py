@@ -53,7 +53,14 @@ if TYPE_CHECKING:
 
 
 class Canvas:
-    def __init__(self, theme: dict[str, str], sizes: TextSizes, pfx: str = "", sans: str = SANS, mono: str = MONO):
+    def __init__(
+        self,
+        theme: dict[str, str],
+        sizes: TextSizes,
+        pfx: str = "",
+        sans: str = SANS,
+        mono: str = MONO,
+    ):
         self.c = theme
         self.sizes = sizes
         self.pfx = pfx
@@ -94,11 +101,19 @@ class Canvas:
     ):
         if bg:
             w = text_width(s, size, mono) + pad_x * 2
-            left = x - w / 2 if anchor == "middle" else x - pad_x if anchor == "start" else x - w + pad_x
+            left = (
+                x - w / 2
+                if anchor == "middle"
+                else x - pad_x
+                if anchor == "start"
+                else x - w + pad_x
+            )
             self.max_right = max(self.max_right, left + w)
             fill = bg_fill or self.c["badge_bg"]
             stroke_attr = (
-                f' stroke="{bg_stroke}" stroke-width="0.9" stroke-opacity="0.32"' if bg_stroke else ""
+                f' stroke="{bg_stroke}" stroke-width="0.9" stroke-opacity="0.32"'
+                if bg_stroke
+                else ""
             )
             self.add(
                 f'<rect x="{fmt(left)}" y="{fmt(y - size * 0.84)}" width="{fmt(w)}" '
@@ -108,16 +123,25 @@ class Canvas:
         extra = f' font-family="{self.mono}"' if mono and self.mono != self.sans else ""
         extra += f' text-anchor="{anchor}"' if anchor != "start" else ""
         extra += f' font-weight="{weight}"' if weight else ""
-        self.add(f'<text x="{fmt(x)}" y="{fmt(y)}" fill="{color}" font-size="{size}"{extra}>{escape(s)}</text>')
+        self.add(
+            f'<text x="{fmt(x)}" y="{fmt(y)}" fill="{color}" font-size="{size}"{extra}>{escape(s)}</text>'
+        )
 
 
 def render(d: Diagram, *, id_prefix: str | None = None) -> str:
     return render_with_stats(d, id_prefix=id_prefix)[0]
 
 
-def render_with_stats(d: Diagram, *, id_prefix: str | None = None) -> tuple[str, RenderStats]:
-    if id_prefix is not None and (not isinstance(id_prefix, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", id_prefix)):
-        raise WaveError("id_prefix 必须以英文字母或下划线开头，只能包含英文字母、数字、下划线和连字符")
+def render_with_stats(
+    d: Diagram, *, id_prefix: str | None = None
+) -> tuple[str, RenderStats]:
+    if id_prefix is not None and (
+        not isinstance(id_prefix, str)
+        or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", id_prefix)
+    ):
+        raise WaveError(
+            "id_prefix 必须以英文字母或下划线开头，只能包含英文字母、数字、下划线和连字符"
+        )
     with use_metrics(d._fonts.metrics):
         return _render_with_stats(d, id_prefix)
 
@@ -173,7 +197,14 @@ def _render_with_stats(d: Diagram, id_prefix: str | None) -> tuple[str, RenderSt
 
     # ---- labels and group headers ----
     for name, depth, top in lay.headers:
-        cv.text(PAD + depth * INDENT, top + 17, name, c["group"], size=sizes.group, weight="600")
+        cv.text(
+            PAD + depth * INDENT,
+            top + 17,
+            name,
+            c["group"],
+            size=sizes.group,
+            weight="600",
+        )
     for depth, top, bottom in lay.brackets:
         bx = PAD + depth * INDENT + 3
         cv.add(
@@ -217,13 +248,20 @@ def _render_with_stats(d: Diagram, id_prefix: str | None) -> tuple[str, RenderSt
 
     # ---- marker label boxes (for region/note collision checks) ----
     marker_labels: list[Box2D] = [
-        (cx, lay.markers_bottom - 9.8 - lane_idx * 20, text_width(m.label, sizes.badge) / 2 + 5.5, sizes.badge_half_height)
+        (
+            cx,
+            lay.markers_bottom - 9.8 - lane_idx * 20,
+            text_width(m.label, sizes.badge) / 2 + 5.5,
+            sizes.badge_half_height,
+        )
         for m, cx, lane_idx in lay.marker_items
         if m.label
     ]
     for name, depth, top in lay.headers:
         hw = text_width(name, sizes.group) / 2
-        marker_labels.append((PAD + depth * INDENT + hw, top + 13, hw, sizes.group / 2 + 1))
+        marker_labels.append(
+            (PAD + depth * INDENT + hw, top + 13, hw, sizes.group / 2 + 1)
+        )
 
     # ---- region labels sit cleanly above the waves ----
     region_labels: list[Box2D] = []
@@ -246,7 +284,15 @@ def _render_with_stats(d: Diagram, id_prefix: str | None) -> tuple[str, RenderSt
                         "overlaps": hits,
                     }
                 )
-            cv.text(cx, cy, a.label, c["region_text"], size=sizes.region, anchor="middle", weight="600")
+            cv.text(
+                cx,
+                cy,
+                a.label,
+                c["region_text"],
+                size=sizes.region,
+                anchor="middle",
+                weight="600",
+            )
             region_labels.append(box)
 
     # ---- axis line, then contoured S-curve gaps cover waves and axis ----
@@ -281,12 +327,20 @@ def _render_with_stats(d: Diagram, id_prefix: str | None) -> tuple[str, RenderSt
         # dense cluster. Preserve roughly the same visible tick spacing.
         step_f = _nice_step(40 * display_ratio / lay.scale / float(unit)) * unit
         step_in_unit = float(step_f / unit)
-        tick_digits = max(3, -math.floor(math.log10(step_in_unit)) + 1) if step_in_unit > 0 else 3
+        tick_digits = (
+            max(3, -math.floor(math.log10(step_in_unit)) + 1) if step_in_unit > 0 else 3
+        )
         last_tick = math.floor(end / step_f) * step_f
         sample_ticks = [t for t in (last_tick, last_tick - step_f) if t >= 0]
         need_px = (
             max(
-                text_width(format_time(t, d.timescale, digits=tick_digits)[: -len(d.timescale)], axis_size, mono=True)
+                text_width(
+                    format_time(t, d.timescale, digits=tick_digits)[
+                        : -len(d.timescale)
+                    ],
+                    axis_size,
+                    mono=True,
+                )
                 for t in sample_ticks
             )
             + 6.0
@@ -294,20 +348,40 @@ def _render_with_stats(d: Diagram, id_prefix: str | None) -> tuple[str, RenderSt
         if float(step_f) * lay.scale < need_px:
             step_f = _nice_step(need_px / lay.scale / float(unit)) * unit
             step_in_unit = float(step_f / unit)
-            tick_digits = max(3, -math.floor(math.log10(step_in_unit)) + 1) if step_in_unit > 0 else 3
+            tick_digits = (
+                max(3, -math.floor(math.log10(step_in_unit)) + 1)
+                if step_in_unit > 0
+                else 3
+            )
         for a, b in tm.visible():
             k = math.ceil(a / step_f)
             while (t := k * step_f) <= b:
                 k += 1
                 x = tm.x(t)
-                if t != a and any(abs(x - tm.x(g.start)) < 14 or abs(x - tm.x(g.end)) < 14 for g in lay.gaps):
+                if t != a and any(
+                    abs(x - tm.x(g.start)) < 14 or abs(x - tm.x(g.end)) < 14
+                    for g in lay.gaps
+                ):
                     continue
-                label = format_time(t, d.timescale, digits=tick_digits)[: -len(d.timescale)]
+                label = format_time(t, d.timescale, digits=tick_digits)[
+                    : -len(d.timescale)
+                ]
                 half_width = text_width(label, axis_size, mono=True) / 2
-                if x - half_width < previous_right + 4 or x + half_width + 4 > unit_limit:
+                if (
+                    x - half_width < previous_right + 4
+                    or x + half_width + 4 > unit_limit
+                ):
                     continue
                 cv.line(x, axis_y, x, axis_y + 4, c["muted"], width=1)
-                cv.text(x, tick_y, label, c["muted"], size=axis_size, anchor="middle", mono=True)
+                cv.text(
+                    x,
+                    tick_y,
+                    label,
+                    c["muted"],
+                    size=axis_size,
+                    anchor="middle",
+                    mono=True,
+                )
                 previous_right = x + half_width
                 unit_x = max(unit_x, previous_right + 4)
     unit_x = min(unit_x, unit_limit)
@@ -328,7 +402,9 @@ def _render_with_stats(d: Diagram, id_prefix: str | None) -> tuple[str, RenderSt
         marker_xs.append(x)
         ty = lay.markers_bottom - 8 - lane_idx * 20
         line_top = min(rows_top - 3, ty + 4) if m.label else rows_top - 3
-        cv.line(x, line_top, x, axis_y, c["marker"], width=1.1, dash="4 3", opacity=0.75)
+        cv.line(
+            x, line_top, x, axis_y, c["marker"], width=1.1, dash="4 3", opacity=0.75
+        )
         if m.label:
             cv.text(
                 cx,
@@ -350,16 +426,43 @@ def _render_with_stats(d: Diagram, id_prefix: str | None) -> tuple[str, RenderSt
         ly = lay.lanes_top + lane_idx * LANE_H + 16
         for x in (x1, x2):
             if any(abs(x - mx) <= 1.0 for mx in marker_xs):
-                cv.line(x, rows_bottom + 2, x, ly + 4, c["measure"], width=1, dash="2 3", opacity=0.35)
+                cv.line(
+                    x,
+                    rows_bottom + 2,
+                    x,
+                    ly + 4,
+                    c["measure"],
+                    width=1,
+                    dash="2 3",
+                    opacity=0.35,
+                )
             else:
-                cv.line(x, rows_top, x, ly + 4, c["measure"], width=1, dash="2 3", opacity=0.25)
-            cv.line(x, ly - 4, x, ly + 4, c["measure"], width=1.2, opacity=0.85, cap="round")
+                cv.line(
+                    x,
+                    rows_top,
+                    x,
+                    ly + 4,
+                    c["measure"],
+                    width=1,
+                    dash="2 3",
+                    opacity=0.25,
+                )
+            cv.line(
+                x, ly - 4, x, ly + 4, c["measure"], width=1.2, opacity=0.85, cap="round"
+            )
         cv.add(
             f'<line x1="{fmt(x1)}" y1="{fmt(ly)}" x2="{fmt(x2)}" y2="{fmt(ly)}" stroke="{c["measure"]}" '
             f'stroke-width="1.25" marker-start="{mh_url}" marker-end="{mh_url}"/>'
         )
         ty = ly + 3.8 if inline else ly - 6.5
-        measure_labels.append((cx, ty - 1.8, text_width(label, sizes.badge) / 2 + 5.5, sizes.badge_half_height))
+        measure_labels.append(
+            (
+                cx,
+                ty - 1.8,
+                text_width(label, sizes.badge) / 2 + 5.5,
+                sizes.badge_half_height,
+            )
+        )
         cv.text(
             cx,
             ty,
@@ -375,7 +478,9 @@ def _render_with_stats(d: Diagram, id_prefix: str | None) -> tuple[str, RenderSt
 
     # ---- arrows ----
     min_annot_cy = (PAD + TITLE_H if d.title else PAD) + 5.5
-    max_annot_cy = max(min_annot_cy, (lay.lanes_top - 6.0) if lay.measure_items else (axis_y - 10.0))
+    max_annot_cy = max(
+        min_annot_cy, (lay.lanes_top - 6.0) if lay.measure_items else (axis_y - 10.0)
+    )
     arrow_labels: list[Box2D] = []
     for a in lay.arrows:
         _draw_arrow(
@@ -431,9 +536,23 @@ def _render_with_stats(d: Diagram, id_prefix: str | None) -> tuple[str, RenderSt
 
     # ---- footer captions ----
     if lay.captions_top is not None:
-        cv.line(PAD, lay.captions_top - 6, width - PAD, lay.captions_top - 6, c["border"], width=1, opacity=0.5)
+        cv.line(
+            PAD,
+            lay.captions_top - 6,
+            width - PAD,
+            lay.captions_top - 6,
+            c["border"],
+            width=1,
+            opacity=0.5,
+        )
         for idx, line in enumerate(d.captions):
-            cv.text(PAD, lay.captions_top + idx * CAPTION_LINE_H + 11, line, c["marker_text"], size=sizes.caption)
+            cv.text(
+                PAD,
+                lay.captions_top + idx * CAPTION_LINE_H + 11,
+                line,
+                c["marker_text"],
+                size=sizes.caption,
+            )
 
     hi_top = "0.18" if is_dark else "0.12"
     bus_top = "0.18" if is_dark else "0.11"
@@ -464,18 +583,32 @@ def _render_with_stats(d: Diagram, id_prefix: str | None) -> tuple[str, RenderSt
     )
     title = d.title or "时序图"
     description = "，".join(row.label for row in d.rows)
-    description = " ".join([f"0–{format_time(end, d.timescale)} {description}", *d.captions])
+    description = " ".join(
+        [f"0–{format_time(end, d.timescale)} {description}", *d.captions]
+    )
     metadata = f"<title>{escape(title)}</title><desc>{escape(description)}</desc>"
     svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{fmt(width)}" height="{fmt(height)}" '
-        f'viewBox="0 0 {fmt(width)} {fmt(height)}" font-family="{cv.sans}">' + metadata + defs + "".join(cv.parts) + "</svg>\n"
+        f'viewBox="0 0 {fmt(width)} {fmt(height)}" font-family="{cv.sans}">'
+        + metadata
+        + defs
+        + "".join(cv.parts)
+        + "</svg>\n"
     )
-    prefix = f"{id_prefix}-" if id_prefix else p + hashlib.blake2s(svg.encode(), digest_size=8).hexdigest() + "-"
-    svg = svg.replace(f' id="{p}', f' id="{prefix}').replace(f'="url(#{p}', f'="url(#{prefix}')
+    prefix = (
+        f"{id_prefix}-"
+        if id_prefix
+        else p + hashlib.blake2s(svg.encode(), digest_size=8).hexdigest() + "-"
+    )
+    svg = svg.replace(f' id="{p}', f' id="{prefix}').replace(
+        f'="url(#{p}', f'="url(#{prefix}'
+    )
     return svg, stats
 
 
-def _draw_clock(cv: Canvas, b: RowBox, clk: Clock, tm: TimeMap, d_end: Fraction) -> None:
+def _draw_clock(
+    cv: Canvas, b: RowBox, clk: Clock, tm: TimeMap, d_end: Fraction
+) -> None:
     color = cv.c["clock"]
     paths = []
     chevrons = []
@@ -486,7 +619,9 @@ def _draw_clock(cv: Canvas, b: RowBox, clk: Clock, tm: TimeMap, d_end: Fraction)
         x_start = tm.x(a) - (GAP_W / 2 if a > 0 else 0.0)
         x_stop = tm.x(end) + (GAP_W / 2 if end < d_end else 0.0)
         p = [f"M{fmt(x_start)},{fmt(b.hi if level else b.lo)}"]
-        edges = ([(a, edge_at_a)] if edge_at_a is not None else []) + clk.edges_between(a, end)
+        edges = ([(a, edge_at_a)] if edge_at_a is not None else []) + clk.edges_between(
+            a, end
+        )
         for t, kind in edges:
             level = 1 if kind == "rise" else 0
             tx = tm.x(t)
@@ -598,7 +733,9 @@ def _draw_bus(
             'stroke-width="1.5" stroke-linejoin="round"/>'
         )
         # Put the value in the widest piece of the segment that no gap covers.
-        pieces = [(max(t0, a), min(t1, e)) for a, e in tm.visible() if min(t1, e) > max(t0, a)]
+        pieces = [
+            (max(t0, a), min(t1, e)) for a, e in tm.visible() if min(t1, e) > max(t0, a)
+        ]
         raw_label = sig.display(v)
         if not raw_label.strip():
             continue  # an intentionally blank bus value draws no label
@@ -658,7 +795,9 @@ def _draw_bus(
             )
         cx = (bx1 + bx2) / 2
         size = cv.sizes.value
-        if label != raw_label or (size > VALUE_SIZE and text_width(label, size, mono=True) > room):
+        if label != raw_label or (
+            size > VALUE_SIZE and text_width(label, size, mono=True) > room
+        ):
             size = VALUE_SIZE
         if label != raw_label:
             cv.add(f"<g><title>{escape(raw_label)}</title>")
@@ -674,7 +813,14 @@ def _draw_bus(
         )
         if label != raw_label:
             cv.add("</g>")
-        bus_labels.append((cx, b.mid + 2.1, text_width(label, size, mono=True) / 2, max(BUS_LABEL_HALF_H, size * 0.67)))
+        bus_labels.append(
+            (
+                cx,
+                b.mid + 2.1,
+                text_width(label, size, mono=True) / 2,
+                max(BUS_LABEL_HALF_H, size * 0.67),
+            )
+        )
 
 
 def _elide_middle(label: str, room: float) -> str:
@@ -737,9 +883,13 @@ def _draw_arrow(
     if a.label:
         half_w = text_width(a.label, cv.sizes.badge) / 2 + 5.5
         half_h = cv.sizes.badge_half_height
-        obstacles = region_labels + bus_labels + marker_labels + measure_labels + arrow_labels
+        obstacles = (
+            region_labels + bus_labels + marker_labels + measure_labels + arrow_labels
+        )
 
-        def _arrow_score(item: tuple[int, float, float, float]) -> tuple[int, float, int]:
+        def _arrow_score(
+            item: tuple[int, float, float, float],
+        ) -> tuple[int, float, int]:
             idx, px, py, disp = item
             return (
                 _collides(px, py + 2.0, half_w, half_h, obstacles),
@@ -758,20 +908,26 @@ def _draw_arrow(
                     candidates.append((px, py, disp, tc1, tc2))
             best_idx = min(
                 range(len(candidates)),
-                key=lambda i: _arrow_score((i, candidates[i][0], candidates[i][1], candidates[i][2])),
+                key=lambda i: _arrow_score(
+                    (i, candidates[i][0], candidates[i][1], candidates[i][2])
+                ),
             )
             mx, my, _, c1, c2 = candidates[best_idx]
         else:
             candidates_diff: list[tuple[float, float, float]] = []
             for t in (0.5, 0.35, 0.65, 0.25, 0.75):
                 px, py = _bezier_pt(x1, y1, c1, c2, x2, y2, t)
-                candidates_diff.append((_clamp_cx(px, half_w, x0, x_end), py, abs(t - 0.5) * 10.0))
+                candidates_diff.append(
+                    (_clamp_cx(px, half_w, x0, x_end), py, abs(t - 0.5) * 10.0)
+                )
             base_x, base_y = _bezier_pt(x1, y1, c1, c2, x2, y2, 0.5)
             base_x = _clamp_cx(base_x, half_w, x0, x_end)
             lo_cy = min(min_cy, max_cy)
             for dy in (-14.0, 14.0, -24.0, 24.0):
                 clamped_y = min(max(base_y + dy, lo_cy), max_cy)
-                candidates_diff.append((base_x, clamped_y, 6.0 if abs(dy) <= 14.0 else 10.0))
+                candidates_diff.append(
+                    (base_x, clamped_y, 6.0 if abs(dy) <= 14.0 else 10.0)
+                )
             best_idx = min(
                 range(len(candidates_diff)),
                 key=lambda i: _arrow_score((i, *candidates_diff[i])),
@@ -790,7 +946,9 @@ def _draw_arrow(
             )
         arrow_labels.append((mx, my + 2.0, half_w, half_h))
 
-    cv.add(f'<circle cx="{fmt(x1)}" cy="{fmt(y1)}" r="5" fill="{c["arrow"]}" fill-opacity="0.2"/>')
+    cv.add(
+        f'<circle cx="{fmt(x1)}" cy="{fmt(y1)}" r="5" fill="{c["arrow"]}" fill-opacity="0.2"/>'
+    )
     cv.add(f'<circle cx="{fmt(x1)}" cy="{fmt(y1)}" r="2.4" fill="{c["arrow"]}"/>')
     cv.add(
         f'<path d="M{fmt(x1)},{fmt(y1)} C{fmt(c1[0])},{fmt(c1[1])} {fmt(c2[0])},{fmt(c2[1])} '
@@ -859,10 +1017,31 @@ def _draw_note(
 
     half_w = text_width(n.label, cv.sizes.badge) / 2 + 5.5
     half_h = cv.sizes.badge_half_height
-    obstacles = region_labels + bus_labels + arrow_labels + marker_labels + measure_labels + note_labels
+    obstacles = (
+        region_labels
+        + bus_labels
+        + arrow_labels
+        + marker_labels
+        + measure_labels
+        + note_labels
+    )
 
-    above = [(0.0, -21.0), (22.0, -21.0), (-22.0, -21.0), (32.0, -30.0), (-32.0, -30.0), (0.0, -32.0)]
-    below = [(0.0, 19.0), (22.0, 19.0), (-22.0, 19.0), (32.0, 28.0), (-32.0, 28.0), (0.0, 30.0)]
+    above = [
+        (0.0, -21.0),
+        (22.0, -21.0),
+        (-22.0, -21.0),
+        (32.0, -30.0),
+        (-32.0, -30.0),
+        (0.0, -32.0),
+    ]
+    below = [
+        (0.0, 19.0),
+        (22.0, 19.0),
+        (-22.0, 19.0),
+        (32.0, 28.0),
+        (-32.0, 28.0),
+        (0.0, 30.0),
+    ]
     offsets = below + above if ay > b.mid else above + below
 
     candidates: list[tuple[float, float, int]] = []
@@ -897,7 +1076,9 @@ def _draw_note(
             ay = b.hi if cy < b.mid else b.lo
 
     cv.line(ax, ay, cx, cy + 2.0, col, width=1.2, opacity=0.85, cap="round")
-    cv.add(f'<circle cx="{fmt(ax)}" cy="{fmt(ay)}" r="4.5" fill="{col}" fill-opacity="0.2"/>')
+    cv.add(
+        f'<circle cx="{fmt(ax)}" cy="{fmt(ay)}" r="4.5" fill="{col}" fill-opacity="0.2"/>'
+    )
     cv.add(f'<circle cx="{fmt(ax)}" cy="{fmt(ay)}" r="2.2" fill="{col}"/>')
     cv.text(
         cx,

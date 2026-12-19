@@ -14,7 +14,11 @@ from waveview import Diagram, WaveError
 from waveview.cli import main as cli_main
 
 
-@pytest.mark.parametrize("path", sorted(Path(__file__).with_name("scenarios").glob("*.py")), ids=lambda path: path.stem)
+@pytest.mark.parametrize(
+    "path",
+    sorted(Path(__file__).with_name("scenarios").glob("*.py")),
+    ids=lambda path: path.stem,
+)
 def test_protocol_scenario(path):
     diagram = runpy.run_path(str(path))["d"]
     report = diagram.to_dict()
@@ -29,22 +33,39 @@ def test_random_diagram(seed):
     phase = rng.randrange(period)
     idle = rng.randrange(2)
     gated = rng.choice([True, False])
-    windows = [(rng.randrange(12), rng.randrange(30, 50)), (rng.randrange(55, 72), rng.randrange(99, 120))]
+    windows = [
+        (rng.randrange(12), rng.randrange(30, 50)),
+        (rng.randrange(55, 72), rng.randrange(99, 120)),
+    ]
     unit = rng.choice(["ps", "ns", "us", "ms"])
     diagram = Diagram(
-        title=f"回归 <{seed}> & timing", timescale=unit, end=120,
+        title=f"回归 <{seed}> & timing",
+        timescale=unit,
+        end=120,
         theme=rng.choice(["light", "dark", "bamboo"]),
         font=rng.choice(["default", "Iosevka", "JetBrains Mono"]),
         width=rng.choice([640, 900, 1169, 1170, 1800, 2400]),
     )
-    clock = diagram.clock("clk", period=period, phase=phase, duty=Fraction(high, period), idle=idle, gated=gated, tco=seed % period)
+    clock = diagram.clock(
+        "clk",
+        period=period,
+        phase=phase,
+        duty=Fraction(high, period),
+        idle=idle,
+        gated=gated,
+        tco=seed % period,
+    )
     if gated:
         for start, stop in windows:
             clock.enable(start).disable(stop)
     valid = diagram.wire("valid", init=0)
     ready = diagram.wire("ready", init=1)
     diagram.bus("state", init="IDLE")
-    gaps = [(rng.randint(18, 25), rng.randint(30, 36)), (rng.randint(76, 80), rng.randint(84, 92))]
+    gaps = [
+        (rng.randint(18, 25), rng.randint(30, 36)),
+        (rng.randint(76, 80), rng.randint(84, 92)),
+    ]
+
     def visible(time):
         return not any(start < time < stop for start, stop in gaps)
 
@@ -71,21 +92,38 @@ def test_random_diagram(seed):
         return int((time - phase) % period < high)
 
     for kind, target in [("rise", 1), ("fall", 0)]:
-        edges = [time for time in range(120) if level(time - 1) != target and level(time) == target]
-        expected = [(index, time) for index, time in enumerate(edges, 1) if visible(time)]
+        edges = [
+            time
+            for time in range(120)
+            if level(time - 1) != target and level(time) == target
+        ]
+        expected = [
+            (index, time) for index, time in enumerate(edges, 1) if visible(time)
+        ]
         rows = diagram.sample(clock, kind)
-        assert [(row["edge"], row["time"]) for row in rows] == [(index, f"{time}{unit}") for index, time in expected]
-        assert [row["time"] for row in diagram.sample(clock, kind, include_gaps=True)] == [f"{time}{unit}" for time in edges]
+        assert [(row["edge"], row["time"]) for row in rows] == [
+            (index, f"{time}{unit}") for index, time in expected
+        ]
+        assert [
+            row["time"] for row in diagram.sample(clock, kind, include_gaps=True)
+        ] == [f"{time}{unit}" for time in edges]
         for row, (_, time) in zip(rows, expected, strict=True):
             sample = row["signals"]["valid"]
-            assert sample["sampled"] == str(sum(change < time for change in changes) % 2)
+            assert sample["sampled"] == str(
+                sum(change < time for change in changes) % 2
+            )
             assert sample["after"] == str(sum(change <= time for change in changes) % 2)
         beats = diagram.handshakes(clock, valid, ready, edge=kind)
         assert [beat["edge"] for beat in beats] == [
-            index for index, time in expected if sum(change < time for change in changes) % 2
+            index
+            for index, time in expected
+            if sum(change < time for change in changes) % 2
         ]
 
-        assert diagram.expect_handshake(clock, valid, ready, edge=kind, count=len(beats)) == beats
+        assert (
+            diagram.expect_handshake(clock, valid, ready, edge=kind, count=len(beats))
+            == beats
+        )
 
     assert diagram.expect_stable(ready, 0, 120) == 1
     with pytest.raises(WaveError, match="跳变"):
@@ -107,7 +145,11 @@ def test_gated_handshake_cannot_move_to_delayed_update(use_event):
     ref = wait(q=1) if use_event else wait
     assert d.expect_handshake(clk, "valid", "ready", at=ref)
     if use_event:
-        assert d.sample(clk)[1]["signals"]["q"] == {"sampled": "0", "after": "1", "changed": True}
+        assert d.sample(clk)[1]["signals"]["q"] == {
+            "sampled": "0",
+            "after": "1",
+            "changed": True,
+        }
     with pytest.raises(WaveError, match="触发沿类型不匹配"):
         d.expect_handshake(clk, "valid", "ready", at=ref, edge="fall")
     clk.disable(5).enable(12)
@@ -127,7 +169,18 @@ d.gap(20)
 d.expect_handshake(clk, "valid", "ready", at=10, include_gaps=True)
 """
     monkeypatch.setattr("sys.stdin", io.StringIO(script))
-    args = ["check", "-", "--clock", "clk", "--signals", "valid", "--summary", "--strict", "-f", "json"]
+    args = [
+        "check",
+        "-",
+        "--clock",
+        "clk",
+        "--signals",
+        "valid",
+        "--summary",
+        "--strict",
+        "-f",
+        "json",
+    ]
     assert cli_main(args) == 0
     info = json.loads(capsys.readouterr().out)
     assert [row["name"] for row in info["clocks"]] == ["clk"]

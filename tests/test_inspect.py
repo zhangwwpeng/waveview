@@ -16,7 +16,9 @@ from waveview.svg import render_with_stats
 
 def test_sample_clock_sampled_vs_after_and_negedge():
     d = Diagram()
-    clk = d.clock("clk", period="10ns")  # rising edges at 0, 10, 20, ...; falling at 5, 15, 25
+    clk = d.clock(
+        "clk", period="10ns"
+    )  # rising edges at 0, 10, 20, ...; falling at 5, 15, 25
     req = d.wire("req", init=0)
     ack = d.wire("ack", init=0)
     data = d.bus("data", init="x", width=8)
@@ -30,17 +32,29 @@ def test_sample_clock_sampled_vs_after_and_negedge():
     assert [row["time"] for row in rise[:4]] == ["0ns", "10ns", "20ns", "30ns"]
     assert rise[0]["edge"] == 1
     assert rise[0]["signals"]["req"] == {"sampled": "0", "after": "1", "changed": True}
-    assert rise[0]["signals"]["data"] == {"sampled": "x", "after": "0xA5", "changed": True}
+    assert rise[0]["signals"]["data"] == {
+        "sampled": "x",
+        "after": "0xA5",
+        "changed": True,
+    }
     assert rise[1]["signals"]["req"] == {"sampled": "1", "after": "1", "changed": False}
     assert rise[1]["signals"]["ack"] == {"sampled": "0", "after": "1", "changed": True}
     # Value changed at falling edge 15ns must appear as already sampled at rising edge 20ns.
-    assert rise[2]["signals"]["data"] == {"sampled": "0x5A", "after": "0x5A", "changed": False}
+    assert rise[2]["signals"]["data"] == {
+        "sampled": "0x5A",
+        "after": "0x5A",
+        "changed": False,
+    }
     assert rise[2]["signals"]["req"] == {"sampled": "1", "after": "0", "changed": True}
 
     fall = d.sample(clk, edge="fall")
     assert fall[0]["time"] == "5ns"
     assert fall[1]["time"] == "15ns"
-    assert fall[1]["signals"]["data"] == {"sampled": "0xA5", "after": "0x5A", "changed": True}
+    assert fall[1]["signals"]["data"] == {
+        "sampled": "0xA5",
+        "after": "0x5A",
+        "changed": True,
+    }
 
 
 def test_sample_clock_respects_gaps_and_gated_windows():
@@ -51,7 +65,7 @@ def test_sample_clock_respects_gaps_and_gated_windows():
     sclk.enable("10ns")
     d.posedge(sclk)(mosi=1)  # 10ns (edge #1)
     d.posedge(sclk)(mosi=0)  # 20ns (edge #2)
-    d.gap("20ns")            # folds [20ns, 40ns)
+    d.gap("20ns")  # folds [20ns, 40ns)
     d.posedge(sclk)(mosi=1)  # 40ns -> edge #3? Let's verify exact count vs include_gaps
     sclk.disable("55ns")
 
@@ -145,15 +159,32 @@ d.gap(20)
 d.at(20)(valid=0)
 d.at(50)(valid=1)
 """
-    monkeypatch.setattr("waveview.inspect.sample_clock", lambda *args, **kwargs: pytest.fail("sampled in summary"))
+    monkeypatch.setattr(
+        "waveview.inspect.sample_clock",
+        lambda *args, **kwargs: pytest.fail("sampled in summary"),
+    )
     monkeypatch.setattr("sys.stdin", io.StringIO(script))
-    assert cli_main(["check", "-", "--summary", "--signals", "valid", "--strict", "-f", "json"]) == 2
+    assert (
+        cli_main(
+            ["check", "-", "--summary", "--signals", "valid", "--strict", "-f", "json"]
+        )
+        == 2
+    )
     info = json.loads(capsys.readouterr().out)
     assert info["diagnostic_codes"] == ["WV002"]
     assert any("unused" in message for message in info["warnings"])
     assert "steps" not in info and "clock_samples" not in info
-    assert info["signals"] == [{"name": "valid", "kind": "wire", "init": "0", "final": "0",
-                               "transitions": 2, "hidden_transitions": 1, "outside_assignments": 1}]
+    assert info["signals"] == [
+        {
+            "name": "valid",
+            "kind": "wire",
+            "init": "0",
+            "final": "0",
+            "transitions": 2,
+            "hidden_transitions": 1,
+            "outside_assignments": 1,
+        }
+    ]
 
 
 def test_cli_signal_and_clock_selection(monkeypatch, capsys):
@@ -168,29 +199,48 @@ d.at(8)(valid=1)
 d.gap(16)(ready=0)
 """
     monkeypatch.setattr("sys.stdin", io.StringIO(script))
-    options = ["check", "-", "--clock", "bclk", "--signals", "ready, valid", "--signals", "valid", "--strict"]
+    options = [
+        "check",
+        "-",
+        "--clock",
+        "bclk",
+        "--signals",
+        "ready, valid",
+        "--signals",
+        "valid",
+        "--strict",
+    ]
     assert cli_main([*options, "-f", "json"]) == 0
     info = json.loads(capsys.readouterr().out)
     assert list(info["clock_samples"]) == ["bclk"]
     assert [row["name"] for row in info["signals"]] == ["ready", "valid"]
     assert all(row["hidden_transitions"] == 0 for row in info["signals"])
     assert [row["edge"] for row in info["clock_samples"]["bclk"]] == [1, 2, 4, 5]
-    assert all(list(row["signals"]) == ["ready", "valid"] for row in info["clock_samples"]["bclk"])
+    assert all(
+        list(row["signals"]) == ["ready", "valid"]
+        for row in info["clock_samples"]["bclk"]
+    )
     monkeypatch.setattr("sys.stdin", io.StringIO(script))
     assert cli_main(options) == 0
     text = capsys.readouterr().out
     assert "@posedge" in text and "aclk" not in text and "payload" not in text
 
 
-@pytest.mark.parametrize("flag,typo,expected", [("--clock", "clkk", "clk"), ("--signals", "vaild", "valid")])
-def test_cli_selection_suggests_declared_names(monkeypatch, capsys, flag, typo, expected):
+@pytest.mark.parametrize(
+    "flag,typo,expected", [("--clock", "clkk", "clk"), ("--signals", "vaild", "valid")]
+)
+def test_cli_selection_suggests_declared_names(
+    monkeypatch, capsys, flag, typo, expected
+):
     script = "from waveview import Diagram\nd = Diagram()\nd.clock('clk', period=10)\nd.wire('valid', init=1)"
     monkeypatch.setattr("sys.stdin", io.StringIO(script))
     assert cli_main(["check", "-", flag, typo]) == 1
     assert f'你是不是想写 "{expected}"' in capsys.readouterr().err
 
 
-def test_cli_check_file_and_stdin_markdown_fence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys):
+def test_cli_check_file_and_stdin_markdown_fence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+):
     script = tmp_path / "sample.py"
     script.write_text(
         "\n".join(
@@ -243,7 +293,9 @@ d.posedge(clk)(w=0)
     assert [item["title"] for item in multi] == ["Fence One", "Fence Two"]
 
 
-def test_cli_check_strict_warnings_errors_and_render(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys):
+def test_cli_check_strict_warnings_errors_and_render(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+):
     warn_code = """
 from waveview import Diagram
 d = Diagram(end="10ns")
@@ -266,7 +318,10 @@ d.posedge(clk)(w=1)
     assert "没有定义 Diagram 实例" in capsys.readouterr().err
 
     # WaveError -> exit 1
-    monkeypatch.setattr("sys.stdin", io.StringIO('from waveview import Diagram\nd = Diagram(theme="nope")\n'))
+    monkeypatch.setattr(
+        "sys.stdin",
+        io.StringIO('from waveview import Diagram\nd = Diagram(theme="nope")\n'),
+    )
     assert cli_main(["check", "-"]) == 1
     assert "WaveError" in capsys.readouterr().err
 
@@ -335,7 +390,13 @@ def test_describe_to_dict_inspect_and_crowded_notes(
     assert info["ok"] is True
     assert info["canvas"]["crowded_notes"] == []
     assert info["annotations"] == [
-        {"type": "note", "target": "req@0ns", "row": "req", "time": "0ns", "label": "发起请求"}
+        {
+            "type": "note",
+            "target": "req@0ns",
+            "row": "req",
+            "time": "0ns",
+            "label": "发起请求",
+        }
     ]
     assert info["captions"] == ["图注说明一：同步采样。", "图注说明二：单拍有效。"]
 
@@ -494,14 +555,18 @@ def test_strict_checks_final_svg_text(monkeypatch, capsys, issue):
         return ET.tostring(root, encoding="unicode"), stats
 
     monkeypatch.setattr("waveview.inspect.render_with_stats", displaced_text)
-    script = "from waveview import Diagram\nd = Diagram(end='50ns')\nd.wire('sig', init=0)"
+    script = (
+        "from waveview import Diagram\nd = Diagram(end='50ns')\nd.wire('sig', init=0)"
+    )
     monkeypatch.setattr("sys.stdin", io.StringIO(script))
     assert cli_main(["check", "-", "--strict", "--format", "json"]) == 2
     info = json.loads(capsys.readouterr().out)
     assert info["svg_valid"] and not info["ok"]
     assert len(info["layout_issues"]) == 1
     finding = info["canvas"][issue][0]
-    assert info["diagnostic_codes"] == ["WV106" if issue == "crowded_ticks" else "WV107"]
+    assert info["diagnostic_codes"] == [
+        "WV106" if issue == "crowded_ticks" else "WV107"
+    ]
     if issue == "crowded_ticks":
         assert finding["gap_px"] < 0
         assert "刻度拥挤" in info["layout_issues"][0]
@@ -519,7 +584,9 @@ def test_handshake_cannot_be_asserted_outside_sample_window(time, include_gaps):
     valid = diagram.wire("valid", init=1)
     ready = diagram.wire("ready", init=1)
     with pytest.raises(WaveError, match="超出采样范围"):
-        diagram.expect_handshake(clock, valid, ready, at=time, include_gaps=include_gaps)
+        diagram.expect_handshake(
+            clock, valid, ready, at=time, include_gaps=include_gaps
+        )
 
 
 def test_handshakes_compare_bus_values_before_display_formatting():
@@ -554,11 +621,13 @@ def test_handshakes_expect_handshake_and_expect_stable():
     ready = d.wire("ready", init=0)
     wdata = d.bus("wdata", init="x", width=32, pad=False)
 
-    d.posedge(clk)                                   # #1 0ns
+    d.posedge(clk)  # #1 0ns
     e_drive = d.posedge(clk)(valid=1, wdata=0x270F)  # #2 10ns
-    e_early = d.posedge(clk)(ready=1)                # #3 20ns (sampled valid=1, ready=0)
-    e_hs1 = d.posedge(clk)(wdata=0x2710)             # #4 30ns (sampled valid=1, ready=1 -> hs #1)
-    e_hs2 = d.posedge(clk)(valid=0, ready=0, wdata="x")  # #5 40ns (sampled valid=1, ready=1 -> hs #2)
+    e_early = d.posedge(clk)(ready=1)  # #3 20ns (sampled valid=1, ready=0)
+    e_hs1 = d.posedge(clk)(wdata=0x2710)  # #4 30ns (sampled valid=1, ready=1 -> hs #1)
+    e_hs2 = d.posedge(clk)(
+        valid=0, ready=0, wdata="x"
+    )  # #5 40ns (sampled valid=1, ready=1 -> hs #2)
 
     hs = d.handshakes(clk, valid, ready)
     assert [(h["edge"], h["time"]) for h in hs] == [(4, "30ns"), (5, "40ns")]
@@ -566,7 +635,9 @@ def test_handshakes_expect_handshake_and_expect_stable():
     assert d.expect_handshake("clk", "valid", ready, at=e_hs2) == hs
 
     # Off-by-one beat fails with helpful sampled + "在该沿才刚变为" + actual beats hints.
-    with pytest.raises(WaveError, match=r"在该沿才刚变为.*实际发生握手的边沿.*#4\(30ns\)"):
+    with pytest.raises(
+        WaveError, match=r"在该沿才刚变为.*实际发生握手的边沿.*#4\(30ns\)"
+    ):
         d.expect_handshake(clk, valid, ready, at=e_early)
 
     with pytest.raises(WaveError, match="期望.*发生 1 次握手，实际发生 2 次"):
@@ -587,13 +658,27 @@ def test_handshakes_expect_handshake_and_expect_stable():
     c_tco = d_tco.clock("clk", period="10ns", tco="1.5ns")
     v_tco = d_tco.wire("valid", init=0)
     r_tco = d_tco.wire("ready", init=0)
-    e_drive_tco = d_tco.posedge(c_tco)(valid=1)                 # #1 1.5ns (clock edge @0ns)
-    e_early_tco = d_tco.posedge(c_tco, tco="2.5ns")(ready=1)    # #2 12.5ns (clock edge @10ns)
-    e_hs_tco = d_tco.posedge(c_tco)(valid=0)                    # #3 21.5ns (clock edge @20ns)
+    e_drive_tco = d_tco.posedge(c_tco)(valid=1)  # #1 1.5ns (clock edge @0ns)
+    e_early_tco = d_tco.posedge(c_tco, tco="2.5ns")(
+        ready=1
+    )  # #2 12.5ns (clock edge @10ns)
+    e_hs_tco = d_tco.posedge(c_tco)(valid=0)  # #3 21.5ns (clock edge @20ns)
     samples_tco = d_tco.sample(c_tco)
-    assert samples_tco[0]["signals"]["valid"] == {"sampled": "0", "after": "1", "changed": True}
-    assert samples_tco[1]["signals"]["ready"] == {"sampled": "0", "after": "1", "changed": True}
-    assert samples_tco[2]["signals"]["valid"] == {"sampled": "1", "after": "0", "changed": True}
+    assert samples_tco[0]["signals"]["valid"] == {
+        "sampled": "0",
+        "after": "1",
+        "changed": True,
+    }
+    assert samples_tco[1]["signals"]["ready"] == {
+        "sampled": "0",
+        "after": "1",
+        "changed": True,
+    }
+    assert samples_tco[2]["signals"]["valid"] == {
+        "sampled": "1",
+        "after": "0",
+        "changed": True,
+    }
     assert d_tco.expect_handshake(c_tco, v_tco, r_tco, at=e_hs_tco, count=1) == [
         {"edge": 3, "time": "20ns", "time_s": 2e-08}
     ]
@@ -673,14 +758,21 @@ def test_dropped_bus_label_inside_gap_reported_in_inspect_and_stats():
     d.gap("20ns")  # hides [10ns, 30ns), completely swallowing 0xBEEF
 
     _, stats = render_with_stats(d)
-    assert any(item["signal"] == "data" and item.get("reason") == "inside_gap" for item in stats.dropped_labels)
+    assert any(
+        item["signal"] == "data" and item.get("reason") == "inside_gap"
+        for item in stats.dropped_labels
+    )
 
     report = to_dict(d)
     assert report["ok"] is False
-    assert any("完全落在 gap 省略区间内未能显示" in issue for issue in report["layout_issues"])
+    assert any(
+        "完全落在 gap 省略区间内未能显示" in issue for issue in report["layout_issues"]
+    )
 
 
-def test_handshakes_skip_gaps_by_default_and_cli_p2_p3(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path):
+def test_handshakes_skip_gaps_by_default_and_cli_p2_p3(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+):
     from waveview import Diagram
     from waveview.cli import _extract_blocks, main as cli_main
     from waveview.errors import WaveError
@@ -690,12 +782,17 @@ def test_handshakes_skip_gaps_by_default_and_cli_p2_p3(monkeypatch: pytest.Monke
     clk = d.clock("clk", period="10ns")
     v = d.wire("valid", init=0)
     r = d.wire("ready", init=0)
-    d.posedge(clk)(valid=1, ready=1)     # #1 0ns drives high
-    e_in_gap = d.posedge(clk)            # #2 10ns: edge INSIDE gap below (wait: [15ns, 35ns) hides 20ns & 30ns!)
+    d.posedge(clk)(valid=1, ready=1)  # #1 0ns drives high
+    e_in_gap = d.posedge(
+        clk
+    )  # #2 10ns: edge INSIDE gap below (wait: [15ns, 35ns) hides 20ns & 30ns!)
     d.at("15ns")
-    d.gap("20ns")                        # hides [15ns, 35ns) -> edge #3(20ns), #4(30ns)
-    e_vis = d.posedge(clk)               # #5 40ns (visible handshake)
-    assert [(h["edge"], h["time"]) for h in d.handshakes(clk, v, r)] == [(2, "10ns"), (5, "40ns")]
+    d.gap("20ns")  # hides [15ns, 35ns) -> edge #3(20ns), #4(30ns)
+    e_vis = d.posedge(clk)  # #5 40ns (visible handshake)
+    assert [(h["edge"], h["time"]) for h in d.handshakes(clk, v, r)] == [
+        (2, "10ns"),
+        (5, "40ns"),
+    ]
     assert len(d.handshakes(clk, v, r, include_gaps=True)) == 4
     d.expect_handshake(clk, v, r, at=e_vis, count=2)
     with pytest.raises(WaveError, match="gap 省略区间内"):
@@ -798,11 +895,13 @@ def test_target_width_and_width_drivers():
     assert bus_info["canvas"]["truncated_labels"] == []
     assert bus_info["canvas"]["width"] > 360.0
     assert any(
-        drv["kind"] == "bus" and drv["signal"] == "wdata" and drv["value"] == "0xCAFEBABE"
+        drv["kind"] == "bus"
+        and drv["signal"] == "wdata"
+        and drv["value"] == "0xCAFEBABE"
         for drv in bus_info["canvas"]["width_drivers"]
     )
     text_out = d_bus.inspect("text")
-    assert '宽度自适应：目标 360px -> 实际 ' in text_out
+    assert "宽度自适应：目标 360px -> 实际 " in text_out
     assert 'wdata="0xCAFEBABE"' in text_out
 
     # 4. Clock floor (5px per half-cycle) wins over narrow width= on many-cycle trace.
@@ -813,7 +912,9 @@ def test_target_width_and_width_drivers():
 
     clk_info = d_clk.to_dict()
     assert clk_info["canvas"]["width"] > 300.0
-    assert any(drv["kind"] == "clock_floor" for drv in clk_info["canvas"]["width_drivers"])
+    assert any(
+        drv["kind"] == "clock_floor" for drv in clk_info["canvas"]["width_drivers"]
+    )
 
     # 5. Title and caption exceeding target width are recorded in width_drivers.
     d_cap = Diagram("X" * 80, width=400)
@@ -831,7 +932,9 @@ def test_target_width_and_width_drivers():
 
 @pytest.mark.parametrize("use_event", [False, True], ids=["wait", "event"])
 @pytest.mark.parametrize("edge,opposite", [("rise", "fall"), ("fall", "rise")])
-def test_handshake_uses_trigger_even_when_tco_reaches_opposite_edge(use_event, edge, opposite):
+def test_handshake_uses_trigger_even_when_tco_reaches_opposite_edge(
+    use_event, edge, opposite
+):
     d = Diagram(end=30)
     clk = d.clock("clk", period=10)
     d.wire("valid", init=1)

@@ -1,9 +1,9 @@
 """The Diagram API: a Verilog-testbench-like way to describe a timing diagram.
 
-    d = Diagram()
-    clk = d.clock("clk", freq="100MHz")
-    req = d.wire("req", init=0)
-    d.posedge(clk)(req=1)        # @(posedge clk) req <= 1;
+d = Diagram()
+clk = d.clock("clk", freq="100MHz")
+req = d.wire("req", init=0)
+d.posedge(clk)(req=1)        # @(posedge clk) req <= 1;
 """
 
 from __future__ import annotations
@@ -51,7 +51,9 @@ def _suggest(name: str, options: list[str]) -> str:
 class Instant:
     """A bare point in time, as returned by ``d.now``."""
 
-    def __init__(self, time: Fraction, *, started: bool = True, diagram: Diagram | None = None):
+    def __init__(
+        self, time: Fraction, *, started: bool = True, diagram: Diagram | None = None
+    ):
         self._diagram = diagram
         self._time = time
         self.started = started
@@ -94,11 +96,16 @@ class Event:
                 if sig is key:
                     return Point(sig, self._time)
             assigned = "、".join(self._signals) or "（无）"
-            raise WaveError(f'这个事件没有给信号 "{key.name}" 赋值，它赋值的信号是：{assigned}')
+            raise WaveError(
+                f'这个事件没有给信号 "{key.name}" 赋值，它赋值的信号是：{assigned}'
+            )
         signal = self._signals.get(key)
         if signal is None:
             assigned = "、".join(self._signals) or "（无）"
-            raise WaveError(f'这个事件没有给信号 "{key}" 赋值，它赋值的信号是：{assigned}' + _suggest(key, list(self._signals)))
+            raise WaveError(
+                f'这个事件没有给信号 "{key}" 赋值，它赋值的信号是：{assigned}'
+                + _suggest(key, list(self._signals))
+            )
         return Point(signal, self._time)
 
     def __repr__(self) -> str:
@@ -201,7 +208,9 @@ class Diagram:
     ):
         self._seq = next(_DIAGRAM_SEQ)
         if timescale not in TIME_UNITS:
-            raise WaveError(f'timescale "{timescale}" 不认识，可用：{", ".join(TIME_UNITS)}')
+            raise WaveError(
+                f'timescale "{timescale}" 不认识，可用：{", ".join(TIME_UNITS)}'
+            )
         if theme not in THEMES:
             names = "、".join(THEMES)
             raise WaveError(f"theme 只能是 {names} 之一，收到的是 {theme!r}")
@@ -246,7 +255,11 @@ class Diagram:
     # ---- declarations -------------------------------------------------
 
     def _declare(self, name: str) -> None:
-        if not isinstance(name, str) or not name.isidentifier() or keyword.iskeyword(name):
+        if (
+            not isinstance(name, str)
+            or not name.isidentifier()
+            or keyword.iskeyword(name)
+        ):
             raise WaveError(
                 f"名字 {name!r} 不是合法的 Python 标识符；"
                 f'需要显示特殊字符时用 label，比如 d.bus("data", label="data[7:0]")'
@@ -280,13 +293,19 @@ class Diagram:
         p = 1 / parse_freq(freq) if freq is not None else self._time(period)  # type: ignore[arg-type]
         if p <= 0:
             raise WaveError(f'时钟 "{name}"：周期必须大于 0')
-        if isinstance(duty, bool) or not isinstance(duty, (int, float, Fraction)) or (
-            isinstance(duty, float) and not math.isfinite(duty)
+        if (
+            isinstance(duty, bool)
+            or not isinstance(duty, (int, float, Fraction))
+            or (isinstance(duty, float) and not math.isfinite(duty))
         ):
-            raise WaveError(f'时钟 "{name}"：duty 必须是 0 和 1 之间的有限小数，收到的是 {duty!r}')
+            raise WaveError(
+                f'时钟 "{name}"：duty 必须是 0 和 1 之间的有限小数，收到的是 {duty!r}'
+            )
         d = Fraction(str(duty)) if isinstance(duty, float) else Fraction(duty)
         if not 0 < d < 1:
-            raise WaveError(f'时钟 "{name}"：duty 必须在 0 和 1 之间（不含），收到的是 {duty}')
+            raise WaveError(
+                f'时钟 "{name}"：duty 必须在 0 和 1 之间（不含），收到的是 {duty}'
+            )
         if isinstance(idle, bool) or idle not in (0, 1):
             raise WaveError(f'时钟 "{name}"：idle 只能是 0 或 1，收到的是 {idle!r}')
         if isinstance(tco, bool) or not isinstance(tco, (str, int, float, Fraction)):
@@ -331,7 +350,9 @@ class Diagram:
     def wire(self, name: str, init: Value = "x", label: str | None = None) -> Signal:
         self._declare(name)
         sig_label = _clean_req_label(label, name, f'信号 "{name}" 的 label ')
-        sig = Signal(name, sig_label, "wire", "x", groups=tuple(self._groups), _diagram=self)
+        sig = Signal(
+            name, sig_label, "wire", "x", groups=tuple(self._groups), _diagram=self
+        )
         sig.init = self._normalise(sig, init)
         self.rows.append(sig)
         self._names[name] = sig
@@ -347,7 +368,9 @@ class Diagram:
         pad: bool = True,
     ) -> Signal:
         self._declare(name)
-        if width is not None and (isinstance(width, bool) or not isinstance(width, int) or width < 1):
+        if width is not None and (
+            isinstance(width, bool) or not isinstance(width, int) or width < 1
+        ):
             raise WaveError(f'总线 "{name}"：width 必须是正整数，收到的是 {width!r}')
         if fmt not in ("hex", "dec", "bin"):
             raise WaveError(f'总线 "{name}"：fmt 只能是 "hex"、"dec" 或 "bin"')
@@ -372,7 +395,11 @@ class Diagram:
 
     @contextmanager
     def group(self, name: str) -> Generator[None]:
-        cleaned = re.sub(r"[\r\n\t]+", " ", _check_text(name, "分组名称 ")).strip() if isinstance(name, str) else ""
+        cleaned = (
+            re.sub(r"[\r\n\t]+", " ", _check_text(name, "分组名称 ")).strip()
+            if isinstance(name, str)
+            else ""
+        )
         if not isinstance(name, str) or not cleaned:
             raise WaveError(f"分组名称必须是非空字符串，收到的是 {name!r}")
         self._groups.append(cleaned)
@@ -385,7 +412,9 @@ class Diagram:
 
     @property
     def now(self) -> Instant:
-        return Instant(self._now or Fraction(0), started=self._now is not None, diagram=self)
+        return Instant(
+            self._now or Fraction(0), started=self._now is not None, diagram=self
+        )
 
     def _clock(self, clk: Clock | str) -> Clock:
         if isinstance(clk, str):
@@ -413,7 +442,9 @@ class Diagram:
         if tco is None:
             dt = clk.tco
         else:
-            if isinstance(tco, bool) or not isinstance(tco, (str, int, float, Fraction)):
+            if isinstance(tco, bool) or not isinstance(
+                tco, (str, int, float, Fraction)
+            ):
                 raise WaveError(f"tco 必须是有效的时间，收到的是 {tco!r}")
             dt = self._time(tco)
             if dt < 0:
@@ -456,7 +487,9 @@ class Diagram:
 
     def _duration(self, t: object, what: str) -> Fraction:
         if isinstance(t, (Event, Point, Instant, Wait)):
-            raise WaveError(f"{what} 需要持续时间而非时间点，跳到指定时刻请用 d.at(...)")
+            raise WaveError(
+                f"{what} 需要持续时间而非时间点，跳到指定时刻请用 d.at(...)"
+            )
         if isinstance(t, bool) or not isinstance(t, (str, int, float, Fraction)):
             raise WaveError(f"{what} 需要持续时间（如 '10ns' 或数字），收到的是 {t!r}")
         return self._time(t)
@@ -525,7 +558,10 @@ class Diagram:
         if isinstance(row, Clock):
             raise WaveError(f'"{name}" 是时钟，时钟会自动生成，不能赋值')
         signals = [n for n, r in self._names.items() if isinstance(r, Signal)]
-        hint = _suggest(name, signals) or f"。已声明的信号：{'、'.join(signals) or '（无）'}"
+        hint = (
+            _suggest(name, signals)
+            or f"。已声明的信号：{'、'.join(signals) or '（无）'}"
+        )
         raise WaveError(f'信号 "{name}" 不存在{hint}')
 
     def _signal_ref(self, sig: Signal | str) -> Signal:
@@ -535,7 +571,9 @@ class Diagram:
             if not any(r is sig for r in self.rows):
                 raise WaveError(f'信号 "{sig.name}" 不属于当前图表')
             return sig
-        raise WaveError(f"需要一个信号（d.wire/d.bus 的返回值或信号名），收到的是 {sig!r}")
+        raise WaveError(
+            f"需要一个信号（d.wire/d.bus 的返回值或信号名），收到的是 {sig!r}"
+        )
 
     def _normalise(self, sig: Signal, value: Value) -> Value:
         if isinstance(value, str) and value.strip().lower() in ("x", "z"):
@@ -547,9 +585,13 @@ class Diagram:
                 return int(value)
             if value in ("0", "1"):
                 return int(value)
-            raise WaveError(f'wire "{sig.name}" 的值只能是 0、1、"x"、"z"，收到的是 {value!r}')
+            raise WaveError(
+                f'wire "{sig.name}" 的值只能是 0、1、"x"、"z"，收到的是 {value!r}'
+            )
         if isinstance(value, bool) or isinstance(value, float):
-            raise WaveError(f'总线 "{sig.name}" 的值要写成整数或字符串，收到的是 {value!r}')
+            raise WaveError(
+                f'总线 "{sig.name}" 的值要写成整数或字符串，收到的是 {value!r}'
+            )
         if isinstance(value, str):
             _check_text(value, f'总线 "{sig.name}" 的值 ')
             s = value.strip()
@@ -559,12 +601,16 @@ class Diagram:
                 try:
                     value = int(s, 0)
                 except ValueError as exc:
-                    raise WaveError(f'总线 "{sig.name}" 的进制字面量 {value!r} 格式无效') from exc
+                    raise WaveError(
+                        f'总线 "{sig.name}" 的进制字面量 {value!r} 格式无效'
+                    ) from exc
             else:
                 return s
         if isinstance(value, int):
             if value < 0:
-                raise WaveError(f'总线 "{sig.name}" 的整数值不能是负数，收到的是 {value}')
+                raise WaveError(
+                    f'总线 "{sig.name}" 的整数值不能是负数，收到的是 {value}'
+                )
             if sig.width is not None and value >= 1 << sig.width:
                 raise WaveError(
                     f'总线 "{sig.name}" 是 {sig.width} 位，装不下 {value}（{hex(value)}），合法范围 0~{(1 << sig.width) - 1}'
@@ -589,11 +635,18 @@ class Diagram:
                 sig = self._signal(name)
                 value = self._normalise(sig, raw)
             except WaveError as error:
-                raise WaveError(f'{format_time(t, self.timescale)}（{cause}）赋值失败：{error}') from error
+                raise WaveError(
+                    f"{format_time(t, self.timescale)}（{cause}）赋值失败：{error}"
+                ) from error
             previous = sig.change_at(t)
             if previous is not None:
                 origin = next(
-                    (step.cause for step in self.steps if step.time == t and any(row is sig for row, _, _ in step.changes)),
+                    (
+                        step.cause
+                        for step in self.steps
+                        if step.time == t
+                        and any(row is sig for row, _, _ in step.changes)
+                    ),
                     "直接赋值",
                 )
                 raise WaveError(
@@ -614,7 +667,9 @@ class Diagram:
             sig.add(t, value)
             signals[name] = sig
             changes.append((sig, old, value))
-        self.steps.append(Step(t, cause, changes, edge_clock=edge_clock, edge_time=edge_time))
+        self.steps.append(
+            Step(t, cause, changes, edge_clock=edge_clock, edge_time=edge_time)
+        )
         return Event(t, signals, edge_clock=edge_clock, edge_time=edge_time)
 
     # ---- annotations --------------------------------------------------
@@ -642,7 +697,9 @@ class Diagram:
         if isinstance(row, str):
             found = self._names.get(row)
             if found is None:
-                raise WaveError(f'"{row}" 不是已声明的信号或时钟' + _suggest(row, list(self._names)))
+                raise WaveError(
+                    f'"{row}" 不是已声明的信号或时钟' + _suggest(row, list(self._names))
+                )
             return found
         if not isinstance(row, (Clock, Signal)):
             raise WaveError(f"需要一个信号或时钟，收到的是 {row!r}")
@@ -671,7 +728,9 @@ class Diagram:
     def _point_ref(self, ref: PointRef, end_name: str) -> Point:
         if isinstance(ref, Point):
             if not any(r is ref.signal for r in self.rows):
-                raise WaveError(f'箭头的{end_name}目标 "{ref.signal.name}" 不属于当前图表')
+                raise WaveError(
+                    f'箭头的{end_name}目标 "{ref.signal.name}" 不属于当前图表'
+                )
             if ref.time < 0:
                 raise WaveError(f"箭头的{end_name}时间不能是负数")
             return ref
@@ -693,9 +752,13 @@ class Diagram:
         p_dst = self._point_ref(dst, "终点")
         if p_src == p_dst:
             raise WaveError("箭头的起点和终点不能是同一个信号跳变")
-        self.annotations.append(Arrow(p_src, p_dst, _clean_opt_label(label, "arrow 的 label ")))
+        self.annotations.append(
+            Arrow(p_src, p_dst, _clean_opt_label(label, "arrow 的 label "))
+        )
 
-    def region(self, row: Row | str, start: TimeRef, end: TimeRef, label: str | None = None) -> None:
+    def region(
+        self, row: Row | str, start: TimeRef, end: TimeRef, label: str | None = None
+    ) -> None:
         """Highlight ``row`` between ``start`` and ``end``."""
         a, b = self._resolve(start), self._resolve(end)
         if a < 0:
@@ -719,7 +782,9 @@ class Diagram:
             raise WaveError("measure 的开始时间不能是负数")
         if b <= a:
             raise WaveError("measure 的结束时间必须晚于开始时间")
-        self.annotations.append(Measure(a, b, _clean_opt_label(label, "measure 的 label ")))
+        self.annotations.append(
+            Measure(a, b, _clean_opt_label(label, "measure 的 label "))
+        )
 
     def note(
         self,
@@ -730,12 +795,16 @@ class Diagram:
         """Attach a single-point callout note: ``d.note(e.ready, "...")`` or ``d.note(clk, "20ns", "...")``."""
         if isinstance(target, Point):
             if text is not None:
-                raise WaveError('传入事件跳变点（如 e.sig）时它已自带时间，请直接写 d.note(e.sig, "说明")')
+                raise WaveError(
+                    '传入事件跳变点（如 e.sig）时它已自带时间，请直接写 d.note(e.sig, "说明")'
+                )
             note_text = _clean_opt_label(text_or_at, "note 的注释文字")
             if note_text is None:
                 raise WaveError("note 的注释文字必须是非空字符串")
             if not any(r is target.signal for r in self.rows):
-                raise WaveError(f'note 的目标信号 "{target.signal.name}" 不属于当前图表')
+                raise WaveError(
+                    f'note 的目标信号 "{target.signal.name}" 不属于当前图表'
+                )
             if target.time < 0:
                 raise WaveError("note 的时间不能是负数")
             self.annotations.append(Note(target.signal, target.time, note_text))
@@ -808,22 +877,30 @@ class Diagram:
     def check(self) -> None:
         """Warnings about a diagram that draws but probably isn't what was meant."""
         if self._end is not None and self._last_time() > self._end:
-            warn(f"有事件或标注超出了 end={format_time(self._end, self.timescale)}，超出的部分不会画出来")
+            warn(
+                f"有事件或标注超出了 end={format_time(self._end, self.timescale)}，超出的部分不会画出来"
+            )
         for step in self.steps:
             clock, time = step.edge_clock, step.edge_time
             if clock is None or not clock._gated or time is None:
                 continue
             kind = clock._edge_kind_at(time)
             if kind is None:
-                warn(f"门控窗口变化后 {step.cause} 的触发沿已消失，赋值仍在 {format_time(step.time, self.timescale)}")
+                warn(
+                    f"门控窗口变化后 {step.cause} 的触发沿已消失，赋值仍在 {format_time(step.time, self.timescale)}"
+                )
             else:
                 symbol = "↑" if kind == "rise" else "↓"
                 current = f"{clock.name}{symbol}#{clock._count_gated_edges(kind, time)}"
                 if current != step.cause.partition("+")[0]:
-                    warn(f"门控窗口变化后 {step.cause} 的触发沿已变为 {current}，请核对赋值时刻")
+                    warn(
+                        f"门控窗口变化后 {step.cause} 的触发沿已变为 {current}，请核对赋值时刻"
+                    )
         for r in self.rows:
             if isinstance(r, Signal) and not r.changes and r.init == "x":
-                warn(f'信号 "{r.name}" 从来没被赋值过，初始值也是 "x"，整根都会画成未知')
+                warn(
+                    f'信号 "{r.name}" 从来没被赋值过，初始值也是 "x"，整根都会画成未知'
+                )
 
     def describe(self) -> str:
         from .describe import describe

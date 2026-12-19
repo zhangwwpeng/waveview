@@ -30,8 +30,12 @@ def test_svg_matches_snapshot(path):
         SNAPSHOTS.mkdir(exist_ok=True)
         snap.write_text(svg, encoding="utf-8")
     elif not snap.exists():
-        pytest.fail(f"Missing snapshot {snap.name}; run UPDATE_SNAPSHOTS=1 pytest to generate")
-    assert svg == snap.read_text(encoding="utf-8"), f"{snap.name} changed; rerun with UPDATE_SNAPSHOTS=1 if intended"
+        pytest.fail(
+            f"Missing snapshot {snap.name}; run UPDATE_SNAPSHOTS=1 pytest to generate"
+        )
+    assert svg == snap.read_text(encoding="utf-8"), (
+        f"{snap.name} changed; rerun with UPDATE_SNAPSHOTS=1 if intended"
+    )
 
 
 @pytest.mark.parametrize("path", EXAMPLES, ids=lambda p: p.stem)
@@ -42,7 +46,9 @@ def test_describe_matches_snapshot(path):
         SNAPSHOTS.mkdir(exist_ok=True)
         snap.write_text(text, encoding="utf-8")
     elif not snap.exists():
-        pytest.fail(f"Missing snapshot {snap.name}; run UPDATE_SNAPSHOTS=1 pytest to generate")
+        pytest.fail(
+            f"Missing snapshot {snap.name}; run UPDATE_SNAPSHOTS=1 pytest to generate"
+        )
     assert text == snap.read_text(encoding="utf-8")
 
 
@@ -70,7 +76,7 @@ def test_every_theme_renders(theme):
     ET.fromstring(svg)
     assert THEMES[theme]["bg"] in svg
     assert f'id="wv-{theme}-' in svg
-    assert f'url(#wv-{theme}-' in svg
+    assert f"url(#wv-{theme}-" in svg
 
 
 def test_inline_svg_ids_metadata_and_signal_groups():
@@ -94,11 +100,21 @@ def test_inline_svg_ids_metadata_and_signal_groups():
         ids = {el.attrib["id"] for el in root.iter() if "id" in el.attrib}
         assert ids and ids.isdisjoint(seen)
         seen.update(ids)
-        refs = {value[5:-1] for el in root.iter() for value in el.attrib.values() if value.startswith("url(#")}
+        refs = {
+            value[5:-1]
+            for el in root.iter()
+            for value in el.attrib.values()
+            if value.startswith("url(#")
+        }
         assert refs and refs <= ids
-        assert {el.get("data-signal") for el in root if "data-signal" in el.attrib} == {"req", "addr"}
+        assert {el.get("data-signal") for el in root if "data-signal" in el.attrib} == {
+            "req",
+            "addr",
+        }
         assert "A & B < C" in root.findtext("{http://www.w3.org/2000/svg}desc")
-    assert ET.fromstring(svg).findtext("{http://www.w3.org/2000/svg}title") == first.title
+    assert (
+        ET.fromstring(svg).findtext("{http://www.w3.org/2000/svg}title") == first.title
+    )
     with pytest.raises(WaveError, match="id_prefix"):
         first.to_svg(id_prefix='bad" prefix')
 
@@ -125,7 +141,11 @@ def test_wire_zero_to_x_has_no_fake_wave_vertical_edge():
     d.posedge(clk)(s=1)
     root = ET.fromstring(d.to_svg())
     wave_color = THEMES[d.theme]["wave"]
-    wave_paths = [el.attrib["d"] for el in root.findall(".//{http://www.w3.org/2000/svg}path") if el.attrib.get("stroke") == wave_color]
+    wave_paths = [
+        el.attrib["d"]
+        for el in root.findall(".//{http://www.w3.org/2000/svg}path")
+        if el.attrib.get("stroke") == wave_color
+    ]
     # Two disconnected traces: flat 0 segment and flat 1 segment, neither with V connecting top and bottom.
     assert len(wave_paths) == 2
     assert all("V" not in p for p in wave_paths)
@@ -201,7 +221,11 @@ def test_overlapping_markers_stack_and_out_of_end_annotations_clip():
         svg = d.to_svg()
     assert "BEYOND_END" not in svg
     root = ET.fromstring(svg)
-    texts = {el.text: el.attrib["y"] for el in root.findall(".//{http://www.w3.org/2000/svg}text") if el.text}
+    texts = {
+        el.text: el.attrib["y"]
+        for el in root.findall(".//{http://www.w3.org/2000/svg}text")
+        if el.text
+    }
     assert texts["FIRST_BADGE"] != texts["SECOND_BADGE"]
 
 
@@ -276,7 +300,9 @@ def test_long_clock_diagram_targets_terminal_width_and_wide_axis_stays_readable(
     )
     assert len(ticks) >= 3
     assert all(size >= 20 for _, size in ticks)
-    assert all((b[0] - a[0]) * 900 / wide_stats.width >= 38 for a, b in zip(ticks, ticks[1:]))
+    assert all(
+        (b[0] - a[0]) * 900 / wide_stats.width >= 38 for a, b in zip(ticks, ticks[1:])
+    )
 
 
 def test_wide_diagrams_enlarge_labels_and_keep_narrow_bus_values_intact():
@@ -291,11 +317,22 @@ def test_wide_diagrams_enlarge_labels_and_keep_narrow_bus_values_intact():
         diagram.measure("50ns", "100ns", "Latency")
         diagram.caption("Timing")
         root = ET.fromstring(diagram.to_svg())
-        return {el.text: float(el.attrib["font-size"]) for el in root.iter("{http://www.w3.org/2000/svg}text")}
+        return {
+            el.text: float(el.attrib["font-size"])
+            for el in root.iter("{http://www.w3.org/2000/svg}text")
+        }
 
     regular = font_sizes(4)
     wide = font_sizes(10)
-    for label in ("Transfer", "Channel", "payload", "IDLE", "Start", "Latency", "Timing"):
+    for label in (
+        "Transfer",
+        "Channel",
+        "payload",
+        "IDLE",
+        "Start",
+        "Latency",
+        "Timing",
+    ):
         assert wide[label] > regular[label]
     assert wide["0123456789"] == 11
 
@@ -323,12 +360,24 @@ def test_axis_ticks_clear_each_other_across_gap(unit):
     canvas = diagram.to_dict()["canvas"]
     assert not canvas["clipped_text"] and not canvas["crowded_ticks"]
     root = ET.fromstring(diagram.to_svg())
-    ticks = [el for el in root.iter("{http://www.w3.org/2000/svg}text") if el.get("text-anchor") == "middle"]
+    ticks = [
+        el
+        for el in root.iter("{http://www.w3.org/2000/svg}text")
+        if el.get("text-anchor") == "middle"
+    ]
     assert any(float(el.text) >= 2000 for el in ticks)
     previous_right = 0
     for tick in ticks:
         center = float(tick.get("x"))
-        half = text_width(tick.text, float(tick.get("font-size")), mono=True, metrics=diagram._fonts.metrics) / 2
+        half = (
+            text_width(
+                tick.text,
+                float(tick.get("font-size")),
+                mono=True,
+                metrics=diagram._fonts.metrics,
+            )
+            / 2
+        )
         assert center - half >= previous_right + 4
         previous_right = center + half
 
@@ -350,7 +399,9 @@ def test_axis_unit_respects_automatic_width_cap(limit):
     unit_left = float(unit.get("x"))
     assert unit_left + text_width("ns", 10, mono=True) <= stats.width
     last = [el for el in labels if el.get("text-anchor") == "middle"][-1]
-    assert float(last.get("x")) + text_width(last.text, 10, mono=True) / 2 + 4 <= unit_left
+    assert (
+        float(last.get("x")) + text_width(last.text, 10, mono=True) / 2 + 4 <= unit_left
+    )
 
 
 def test_ticks_stay_distinct_after_gap_beyond_float_precision():
@@ -361,7 +412,11 @@ def test_ticks_stay_distinct_after_gap_beyond_float_precision():
     diagram.wire("sig", init=0)
     diagram.gap(start)
     root = ET.fromstring(diagram.to_svg())
-    ticks = [int(el.text) for el in root.iter("{http://www.w3.org/2000/svg}text") if el.get("text-anchor") == "middle"]
+    ticks = [
+        int(el.text)
+        for el in root.iter("{http://www.w3.org/2000/svg}text")
+        if el.get("text-anchor") == "middle"
+    ]
     assert len(ticks) >= 2
     assert ticks == sorted(set(ticks))
     assert start <= ticks[0] < ticks[-1] <= start + 100
@@ -377,7 +432,8 @@ def test_axis_unit_stays_inside_canvas_for_large_timestamps():
     svg, stats = render_with_stats(d)
     root = ET.fromstring(svg)
     unit = next(
-        el for el in root.findall(".//{http://www.w3.org/2000/svg}text")
+        el
+        for el in root.findall(".//{http://www.w3.org/2000/svg}text")
         if el.text == "ns"
     )
     right = float(unit.attrib["x"]) + text_width("ns", 10, mono=True)
@@ -417,7 +473,10 @@ def test_note_and_caption_render_across_themes_and_expand_canvas(theme):
 
     assert "Assert &lt;req&gt;" in svg_annotated
     assert "Clock &amp; Edge" in svg_annotated
-    assert "Note 1: Valid transaction occurs when req == 1 &amp; clk rises." in svg_annotated
+    assert (
+        "Note 1: Valid transaction occurs when req == 1 &amp; clk rises."
+        in svg_annotated
+    )
     assert THEMES[theme]["note"] in svg_annotated
     assert stats_annotated.height > stats_plain.height
     assert stats_annotated.width > stats_plain.width
@@ -450,9 +509,9 @@ def test_clock_anchor_arrow_note_and_tco_render_valid_svg(theme):
     q_out = d.wire("q", init=0)
 
     e_d = d.at("7ns")(d=1)
-    e_q = d.posedge(clk)(q=1)      # clk↑#2 @10ns -> 11.5ns
+    e_q = d.posedge(clk)(q=1)  # clk↑#2 @10ns -> 11.5ns
     d.at("13ns")(d=0)
-    d.posedge(clk)(q=0)            # clk↑#3 @20ns -> 21.5ns
+    d.posedge(clk)(q=0)  # clk↑#3 @20ns -> 21.5ns
 
     d.measure(e_d, clk.posedge(2), "t_su")
     d.arrow(clk.posedge(2), e_q.q, "t_co")
@@ -509,7 +568,11 @@ def test_arrow_avoids_marker_and_note_avoids_grazing_bus_label():
     svg_mkr, stats_mkr = render_with_stats(d_mkr)
     root_mkr = ET.fromstring(svg_mkr)
     assert stats_mkr.crowded_arrows == []
-    texts_mkr = {el.text: (float(el.attrib["x"]), float(el.attrib["y"])) for el in root_mkr.iter() if el.tag.endswith("text")}
+    texts_mkr = {
+        el.text: (float(el.attrib["x"]), float(el.attrib["y"]))
+        for el in root_mkr.iter()
+        if el.tag.endswith("text")
+    }
     mkr_x, mkr_y = texts_mkr["M1"]
     arr_x, arr_y = texts_mkr["ARR"]
     # Without marker avoidance, ARR would sit right on M1 at 15ns midpoint; with it, ARR shifts to t=0.35.
@@ -556,12 +619,13 @@ def test_clock_draws_edge_at_zero_and_gap_end_and_all_gap_width_safe():
     clk_path = next(
         el.attrib["d"]
         for el in root.findall(".//{http://www.w3.org/2000/svg}path")
-        if el.attrib.get("stroke") == THEMES[d.theme]["clock"] and el.attrib.get("stroke-width") == "1.5"
+        if el.attrib.get("stroke") == THEMES[d.theme]["clock"]
+        and el.attrib.get("stroke-width") == "1.5"
     )
     # Must contain vertical rise V<hi> at x(0) and x(30ns) (not starting already high).
-    assert clk_path.startswith(f"M{lay.tm.x(lay.tm.visible()[0][0]):g},{b_clk.lo:g}") or (
-        f",{b_clk.lo:.0f}" in clk_path.split()[0]
-    )
+    assert clk_path.startswith(
+        f"M{lay.tm.x(lay.tm.visible()[0][0]):g},{b_clk.lo:g}"
+    ) or (f",{b_clk.lo:.0f}" in clk_path.split()[0])
     assert clk_path.count(f"V{b_clk.hi:g}") >= 4  # rises at 0ns, 30ns, 40ns, (50ns)
 
     # 2. Target width + no clocks + full-span gap must not raise ZeroDivisionError.
@@ -589,7 +653,11 @@ def test_p1_layout_and_svg_collision_guards():
     root_m = ET.fromstring(svg_m)
     lay_m = compute_layout(d_meas)
     assert stats_m.crowded_notes == []
-    texts_m = {el.text: float(el.attrib["y"]) for el in root_m.iter() if el.tag.endswith("text")}
+    texts_m = {
+        el.text: float(el.attrib["y"])
+        for el in root_m.iter()
+        if el.tag.endswith("text")
+    }
     assert texts_m["NOTE_ABOVE_MEAS"] < lay_m.lanes_top
     assert texts_m["NOTE_ABOVE_MEAS"] < texts_m["MEAS_SPAN"] - 12.0
 
@@ -604,11 +672,18 @@ def test_p1_layout_and_svg_collision_guards():
     root_ma = ET.fromstring(svg_ma)
     lay_ma = compute_layout(d_meas_arr)
     assert stats_ma.crowded_arrows == []
-    arr_y = next(float(el.attrib["y"]) for el in root_ma.iter() if el.tag.endswith("text") and el.text == "ARR_LANE")
+    arr_y = next(
+        float(el.attrib["y"])
+        for el in root_ma.iter()
+        if el.tag.endswith("text") and el.text == "ARR_LANE"
+    )
     assert arr_y < lay_ma.lanes_top
 
     # P1 #11: text_width measures spaces in mono=True at 0.61 * size (not 0.34 * size).
-    assert text_width("AA BB", size=10, mono=True) > text_width("AABB", size=10, mono=True) + 5.5
+    assert (
+        text_width("AA BB", size=10, mono=True)
+        > text_width("AABB", size=10, mono=True) + 5.5
+    )
     d_mono = Diagram(end="20ns", px_per_ns=5)
     bus = d_mono.bus("data", init="x")
     d_mono.set(data="DE AD BE EF")
@@ -627,7 +702,11 @@ def test_p1_layout_and_svg_collision_guards():
     root_mn = ET.fromstring(svg_mn)
     lay_mn = compute_layout(d_mkr_note)
     assert stats_mn.crowded_notes == []
-    texts_mn = {el.text: float(el.attrib["y"]) for el in root_mn.iter() if el.tag.endswith("text")}
+    texts_mn = {
+        el.text: float(el.attrib["y"])
+        for el in root_mn.iter()
+        if el.tag.endswith("text")
+    }
     assert abs(texts_mn["MKR_TOP"] - (lay_mn.markers_bottom - 8.0)) < 1e-6
     assert texts_mn["MKR_TOP"] < texts_mn["NOTE_ROW0"] - 12.0
 
@@ -648,7 +727,9 @@ def test_p1_layout_and_svg_collision_guards():
     )
     assert len(axis_ticks) >= 2
     for (x1, lbl1), (x2, lbl2) in zip(axis_ticks, axis_ticks[1:]):
-        min_gap = (text_width(lbl1, 10, mono=True) + text_width(lbl2, 10, mono=True)) / 2.0 + 1.0
+        min_gap = (
+            text_width(lbl1, 10, mono=True) + text_width(lbl2, 10, mono=True)
+        ) / 2.0 + 1.0
         assert x2 - x1 >= min_gap
 
     # P1 #14: Wide centered annotations expand canvas width and respect PAD margins.
@@ -670,7 +751,11 @@ def test_p1_layout_and_svg_collision_guards():
     root_wa = ET.fromstring(svg_wa)
     lay_wa = compute_layout(d_wide_ann)
     assert abs(float(root_wa.attrib["width"]) - lay_wa.width) < 0.02
-    by_lbl = {el.text: float(el.attrib["x"]) for el in root_wa.iter() if el.tag.endswith("text") and el.text}
+    by_lbl = {
+        el.text: float(el.attrib["x"])
+        for el in root_wa.iter()
+        if el.tag.endswith("text") and el.text
+    }
     for lbl in wide_labels:
         size = 10.0 if "REGION" in lbl else 10.5
         hw = text_width(lbl, size) / 2.0
@@ -713,7 +798,9 @@ def test_kitty_font_renders_valid_svg_and_inspect_report(tmp_path, monkeypatch):
     svg = d.to_svg()
     root = ET.fromstring(svg)
     families = [root.attrib["font-family"]] + [
-        el.attrib["font-family"] for el in root.iter() if el.tag.endswith("text") and "font-family" in el.attrib
+        el.attrib["font-family"]
+        for el in root.iter()
+        if el.tag.endswith("text") and "font-family" in el.attrib
     ]
     expected_prefix = "'Iosevka', 'LXGW WenKai Mono', "
     assert root.attrib["font-family"] == f"{expected_prefix}{DEFAULT_SANS}"
@@ -734,7 +821,10 @@ def test_kitty_font_renders_valid_svg_and_inspect_report(tmp_path, monkeypatch):
     assert narrow.x0 < compute_layout(d_def).x0
 
     info = d.to_dict()
-    assert info["font"] == {"families": ["Iosevka", "LXGW WenKai Mono"], "source": "kitty"}
+    assert info["font"] == {
+        "families": ["Iosevka", "LXGW WenKai Mono"],
+        "source": "kitty",
+    }
     assert "font=Iosevka+LXGW WenKai Mono" in d.inspect("text")
 
     # XML-special characters in explicit font names stay valid XML.
@@ -757,7 +847,9 @@ def test_font_metrics_table_and_text_width():
 
     unknown = metrics_for(("Some Unknown Sans",))
     assert text_width("Timing", 10, metrics=unknown) > text_width("Timing", 10)
-    assert text_width("e\u0301", 10, metrics=unknown) == text_width("e", 10, metrics=unknown)
+    assert text_width("e\u0301", 10, metrics=unknown) == text_width(
+        "e", 10, metrics=unknown
+    )
 
     narrow = metrics_for(("Iosevka", "LXGW WenKai Mono"))
     assert text_width("ABCD", 10, metrics=narrow) == 20.0
@@ -812,7 +904,9 @@ def test_review_regressions_blank_bus_tco_note_unit_and_overflow():
     d.note(a, d.now, "这是一个很长很长的中文注释用于说明此处的握手时序关系")
     svg = d.to_svg()
     width = float(re.search(r'<svg[^>]* width="([\d.]+)"', svg).group(1))
-    for x, w in re.findall(r'<rect x="([\d.-]+)" y="[^"]+" width="([\d.]+)" height="14', svg):
+    for x, w in re.findall(
+        r'<rect x="([\d.-]+)" y="[^"]+" width="([\d.]+)" height="14', svg
+    ):
         assert float(x) + float(w) <= width - 10
 
     with pytest.raises(WaveError):
@@ -845,8 +939,14 @@ def test_badge_expansion_updates_caption_divider_and_width_drivers(monkeypatch):
     svg, stats = render_with_stats(d)
     root = ET.fromstring(svg)
     divider = root.findall("./{*}line")[-1]
-    assert float(divider.attrib["x2"]) == pytest.approx(float(root.attrib["width"]) - PAD)
+    assert float(divider.attrib["x2"]) == pytest.approx(
+        float(root.attrib["width"]) - PAD
+    )
     assert stats.width_drivers[0] == {"kind": "badge", "min_width": stats.width}
-    assert [item["kind"] for item in stats.width_drivers] == ["badge", "axis", "caption"]
+    assert [item["kind"] for item in stats.width_drivers] == [
+        "badge",
+        "axis",
+        "caption",
+    ]
     widths = [item["min_width"] for item in stats.width_drivers]
     assert widths == sorted(widths, reverse=True)

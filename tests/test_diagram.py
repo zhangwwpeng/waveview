@@ -421,7 +421,11 @@ def test_note_and_caption_api_and_validation():
         ("clk", 20 * NS, "采样沿"),
         ("data", 10 * NS, "数据保持"),
     ]
-    assert d1.captions == ["注 1：valid 与 ready 同拍采样。", "注 2：第二行", "注 3：多行自动拆分"]
+    assert d1.captions == [
+        "注 1：valid 与 ready 同拍采样。",
+        "注 2：第二行",
+        "注 3：多行自动拆分",
+    ]
 
     # Out-of-end note contributes to _last_time() and emits WaveWarning when clipped.
     d1_tight = Diagram(end="15ns")
@@ -528,7 +532,11 @@ def test_clock_and_wait_tco_delay_semantics():
     samples = d.sample(clk)
     assert samples[0]["signals"]["q"] == {"sampled": "0", "after": "1", "changed": True}
     assert samples[1]["signals"]["q"] == {"sampled": "1", "after": "0", "changed": True}
-    assert samples[2]["signals"]["q"] == {"sampled": "1", "after": "1", "changed": False}
+    assert samples[2]["signals"]["q"] == {
+        "sampled": "1",
+        "after": "1",
+        "changed": False,
+    }
 
     # Validation errors on tco
     with pytest.raises(WaveError, match="tco"):
@@ -548,11 +556,11 @@ def test_arrow_tuple_refs_and_noop_filtering():
     ready = d.wire("ready", init=0)
 
     d.posedge(clk)
-    e1 = d.posedge(clk)(valid=1)      # 10ns
-    e2 = d.posedge(clk)(ready=1)      # 20ns
-    e3 = d.posedge(clk)(valid=0)      # 30ns: handshake (ready stays 1)
-    w_hs = d.posedge(clk)             # 40ns: uncalled Wait
-    d.set(ready=0)                    # 40ns
+    e1 = d.posedge(clk)(valid=1)  # 10ns
+    e2 = d.posedge(clk)(ready=1)  # 20ns
+    e3 = d.posedge(clk)(valid=0)  # 30ns: handshake (ready stays 1)
+    w_hs = d.posedge(clk)  # 40ns: uncalled Wait
+    d.set(ready=0)  # 40ns
     e_noop = d.posedge(clk)(ready=0)  # 50ns: noop, still returns e_noop.ready Point
 
     d.arrow(e1.valid, (ready, e3), "握手")
@@ -560,8 +568,8 @@ def test_arrow_tuple_refs_and_noop_filtering():
     assert e_noop.ready.time == 50 * NS
 
     desc = d.describe()
-    assert "箭头：valid@10ns → ready@30ns \"握手\"" in desc
-    assert "箭头：ready@20ns → ready@40ns \"释放\"" in desc
+    assert '箭头：valid@10ns → ready@30ns "握手"' in desc
+    assert '箭头：ready@20ns → ready@40ns "释放"' in desc
     assert "ready 0→0" not in desc
     assert "clk↑#6" not in desc
 
@@ -778,7 +786,9 @@ def test_kitty_conf_font_parsing_and_overrides(tmp_path, monkeypatch):
     # 4. KITTY_CONFIG_DIRECTORY discovery when WAVEVIEW_KITTY_CONF is unset.
     cfg_dir = tmp_path / "kitty_dir"
     cfg_dir.mkdir()
-    (cfg_dir / "kitty.conf").write_text("font_family JetBrains Mono\n", encoding="utf-8")
+    (cfg_dir / "kitty.conf").write_text(
+        "font_family JetBrains Mono\n", encoding="utf-8"
+    )
     monkeypatch.delenv("WAVEVIEW_KITTY_CONF", raising=False)
     monkeypatch.setenv("KITTY_CONFIG_DIRECTORY", str(cfg_dir))
     assert find_kitty_conf() == cfg_dir / "kitty.conf"

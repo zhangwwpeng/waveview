@@ -40,8 +40,12 @@ _GENERIC_FAMILIES = frozenset(
 _DISABLED_VALUES = frozenset({"", "0", "false", "no", "off", "none", "default"})
 _CP_ITEM_RE = re.compile(r"^u\+([0-9a-f]+)(?:-u\+([0-9a-f]+))?$", re.IGNORECASE)
 _CHOOSE_FAMILY_RE = re.compile(r'(?:^|\s)family=(?:"([^"]+)"|\'([^\']+)\'|([^\s"\']+))')
-_CHOOSE_FULL_NAME_RE = re.compile(r'(?:^|\s)full_name=(?:"([^"]+)"|\'([^\']+)\'|([^\s"\']+))')
-_CHOOSE_KV_RE = re.compile(r"(?:^|\s)(?:postscript_name|full_name|variable_name|style|features)=")
+_CHOOSE_FULL_NAME_RE = re.compile(
+    r'(?:^|\s)full_name=(?:"([^"]+)"|\'([^\']+)\'|([^\s"\']+))'
+)
+_CHOOSE_KV_RE = re.compile(
+    r"(?:^|\s)(?:postscript_name|full_name|variable_name|style|features)="
+)
 _MAX_INCLUDE_DEPTH = 8
 
 
@@ -117,7 +121,9 @@ def metrics_for(families: Sequence[str]) -> FontMetrics:
         return DEFAULT_METRICS
     primary = families[0]
     key = re.sub(r"[^0-9a-z]", "", primary.lower())
-    match = max((p for p in _KNOWN_ADVANCES if key.startswith(p)), key=len, default=None)
+    match = max(
+        (p for p in _KNOWN_ADVANCES if key.startswith(p)), key=len, default=None
+    )
     if match is None or any(m in key for m in _PROPORTIONAL_MARKERS):
         # An explicitly selected but unfamiliar face may be wider than the
         # system fallback used for our proportional estimate.
@@ -282,7 +288,12 @@ def _logical_kitty_lines(text: str) -> list[str]:
         else:
             chunk = s.lstrip()
             prev = buf[-1]
-            if prev and not prev[-1].isspace() and not prev.endswith(",") and s[:1].isspace():
+            if (
+                prev
+                and not prev[-1].isspace()
+                and not prev.endswith(",")
+                and s[:1].isspace()
+            ):
                 chunk = " " + chunk
         if chunk.endswith("\\"):
             buf.append(chunk[:-1])
@@ -337,7 +348,9 @@ def parse_kitty_fonts(conf_path: Path) -> tuple[str, ...]:
                     continue
                 directive, val = parts[0].lower(), parts[1].strip()
                 if directive in ("include", "globinclude"):
-                    for inc in _resolve_include_paths(resolved.parent, val, directive == "globinclude"):
+                    for inc in _resolve_include_paths(
+                        resolved.parent, val, directive == "globinclude"
+                    ):
                         _walk(inc, depth + 1)
                 elif directive == "font_family":
                     if val.lower() == "auto":
@@ -355,7 +368,9 @@ def parse_kitty_fonts(conf_path: Path) -> tuple[str, ...]:
                     if _overlaps_cjk(cp_spec):
                         fam = _clean_family_name(fam_raw)
                         if fam and fam.lower() != "auto":
-                            cjk_list[:] = [x for x in cjk_list if x.lower() != fam.lower()]
+                            cjk_list[:] = [
+                                x for x in cjk_list if x.lower() != fam.lower()
+                            ]
                             cjk_list.append(fam)
         finally:
             active.remove(resolved)

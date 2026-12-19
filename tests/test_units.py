@@ -10,7 +10,13 @@ NS = Fraction(1, 10**9)
 
 @pytest.mark.parametrize(
     "text, expected",
-    [("10ns", 10 * NS), ("2.5ns", Fraction(5, 2) * NS), ("1 us", 1000 * NS), ("500ps", NS / 2), (3, 3 * NS)],
+    [
+        ("10ns", 10 * NS),
+        ("2.5ns", Fraction(5, 2) * NS),
+        ("1 us", 1000 * NS),
+        ("500ps", NS / 2),
+        (3, 3 * NS),
+    ],
 )
 def test_parse_time(text, expected):
     assert parse_time(text) == expected
@@ -59,13 +65,18 @@ def test_parse_time_extensions():
     assert parse_time("1.25μs") == Fraction(1250) * NS
 
 
-@pytest.mark.parametrize("bad", ["1__0ns", "1_ns", "_1ns", "10µ", float("nan"), float("inf"), float("-inf"), True])
+@pytest.mark.parametrize(
+    "bad",
+    ["1__0ns", "1_ns", "_1ns", "10µ", float("nan"), float("inf"), float("-inf"), True],
+)
 def test_parse_time_rejects_edge_cases(bad):
     with pytest.raises(WaveError):
         parse_time(bad)
 
 
-@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf"), True, "0_Hz"])
+@pytest.mark.parametrize(
+    "bad", [float("nan"), float("inf"), float("-inf"), True, "0_Hz"]
+)
 def test_parse_freq_rejects_edge_cases(bad):
     with pytest.raises(WaveError):
         parse_freq(bad)

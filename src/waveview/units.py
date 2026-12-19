@@ -63,11 +63,13 @@ def parse_time(value: str | Number, default_unit: str = "ns") -> Fraction:
         number, unit = _split(value, "时间")
         unit = _normalise_unit(unit) or default_unit.lower()
         if unit not in TIME_UNITS:
-            raise WaveError(f'时间 "{value}" 的单位 "{unit}" 不认识，可用：{", ".join(TIME_UNITS)}')
+            raise WaveError(
+                f'时间 "{value}" 的单位 "{unit}" 不认识，可用：{", ".join(TIME_UNITS)}'
+            )
         return number * TIME_UNITS[unit]
     if isinstance(value, (int, float, Fraction)):
         return _number(value) * TIME_UNITS[default_unit]
-    raise WaveError(f"时间需要写成字符串（如 \"10ns\"）或数字，收到的是 {value!r}")
+    raise WaveError(f'时间需要写成字符串（如 "10ns"）或数字，收到的是 {value!r}')
 
 
 def parse_freq(value: str | Number) -> Fraction:
@@ -85,7 +87,9 @@ def parse_freq(value: str | Number) -> Fraction:
     return freq
 
 
-def parse_phase(value: str | Number, period: Fraction, default_unit: str = "ns") -> Fraction:
+def parse_phase(
+    value: str | Number, period: Fraction, default_unit: str = "ns"
+) -> Fraction:
     """A time, or an angle such as ``"90deg"`` or ``"90°"`` (a fraction of ``period``)."""
     if isinstance(value, str):
         s = value.strip()
@@ -97,7 +101,9 @@ def parse_phase(value: str | Number, period: Fraction, default_unit: str = "ns")
             return parse_time(value, default_unit)
         number, unit = _split(body, "相位")
         if unit:
-            raise WaveError(f'相位 "{value}" 的格式不对，角度请写成数字加 deg 或 °，比如 "90deg"')
+            raise WaveError(
+                f'相位 "{value}" 的格式不对，角度请写成数字加 deg 或 °，比如 "90deg"'
+            )
         return period * number / 360
     return parse_time(value, default_unit)
 

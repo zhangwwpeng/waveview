@@ -1,6 +1,8 @@
 from waveview import Diagram
 
-d = Diagram(title="异步 FIFO · 写指针同步与空标志释放", width=1000, end=65, theme="dark")
+d = Diagram(
+    title="异步 FIFO · 写指针同步与空标志释放", width=1000, end=65, theme="dark"
+)
 write = d.clock("wclk", freq="100MHz")
 read = d.clock("rclk", freq="143MHz", phase="2ns")
 with d.group("写域"):

@@ -36,10 +36,17 @@ def test_python_example(path, body, tmp_path, monkeypatch):
         assert report["ok"], report["warnings"]
 
 
-@pytest.mark.parametrize("path,name", [(REFERENCE, "Diagram"), ("docs/guide.md", "Diagram"), ("docs/guide.md", "clock")])
+@pytest.mark.parametrize(
+    "path,name",
+    [(REFERENCE, "Diagram"), ("docs/guide.md", "Diagram"), ("docs/guide.md", "clock")],
+)
 def test_documented_signature(path, name):
     content = (ROOT / path).read_text(encoding="utf-8")
-    (body,) = [body for _, tag, body in _scan_top_level_fences(content) if tag == "text" and body.startswith(name + "(")]
+    (body,) = [
+        body
+        for _, tag, body in _scan_top_level_fences(content)
+        if tag == "text" and body.startswith(name + "(")
+    ]
     declaration = ast.parse(f"def {body.strip()}: pass").body[0]
     target = Diagram if declaration.name == "Diagram" else Diagram.clock
     actual = dict(inspect.signature(target).parameters)
@@ -47,7 +54,9 @@ def test_documented_signature(path, name):
     args = declaration.args
     names = [item.arg for item in args.args]
     assert names == list(actual)
-    assert [ast.unparse(item.annotation) for item in args.args] == [item.annotation for item in actual.values()]
+    assert [ast.unparse(item.annotation) for item in args.args] == [
+        item.annotation for item in actual.values()
+    ]
     expected = [inspect.Parameter.empty] * (len(names) - len(args.defaults))
     expected.extend(ast.literal_eval(value) for value in args.defaults)
     assert expected == [item.default for item in actual.values()]
@@ -56,8 +65,14 @@ def test_documented_signature(path, name):
 def test_reference_methods_and_report_schema():
     reference = (ROOT / REFERENCE).read_text(encoding="utf-8")
     methods = set(re.findall(r"`d\.(\w+)\(", reference))
-    assert methods and all(callable(getattr(Diagram, method, None)) for method in methods)
-    schema = json.loads(reference.split("### `waveview check --format json`")[1].split("```json")[1].split("```")[0])
+    assert methods and all(
+        callable(getattr(Diagram, method, None)) for method in methods
+    )
+    schema = json.loads(
+        reference.split("### `waveview check --format json`")[1]
+        .split("```json")[1]
+        .split("```")[0]
+    )
     diagram = Diagram(end=20)
     diagram.clock("clk", period=10)
     diagram.wire("valid", init=0)

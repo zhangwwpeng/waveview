@@ -19,7 +19,9 @@ def _ceil(x: Fraction) -> int:
     return math.ceil(x)
 
 
-def _resolve_row_time(diagram: Any, at: Any, negative_msg: str, require_at_msg: str | None = None) -> Fraction:
+def _resolve_row_time(
+    diagram: Any, at: Any, negative_msg: str, require_at_msg: str | None = None
+) -> Fraction:
     if at is None and require_at_msg is not None:
         raise WaveError(require_at_msg)
     if diagram is not None:
@@ -234,14 +236,18 @@ class Clock:
                     return t, self._count_gated_edges(kind, t)
 
         label = "上升" if kind == "rise" else "下降"
-        raise WaveError(f'门控时钟 "{self.name}" 后续没有可用的{label}沿（请检查 enable/disable 或 start/stop 窗口）')
+        raise WaveError(
+            f'门控时钟 "{self.name}" 后续没有可用的{label}沿（请检查 enable/disable 或 start/stop 窗口）'
+        )
 
     def level_at(self, t: Fraction) -> int:
         if self._gated and not self._active_at(t):
             return self.idle
         return self._raw_level(t)
 
-    def edges_between(self, start: Fraction, end: Fraction) -> list[tuple[Fraction, EdgeKind]]:
+    def edges_between(
+        self, start: Fraction, end: Fraction
+    ) -> list[tuple[Fraction, EdgeKind]]:
         """All edges in (start, end], in time order."""
         if not self._gated:
             out: list[tuple[Fraction, EdgeKind]] = []
@@ -335,7 +341,9 @@ class Signal:
 
     def segments(self, end: Fraction) -> list[tuple[Fraction, Fraction, Value]]:
         """Constant-value intervals covering [0, end], collapsing consecutive equal values."""
-        points = [(Fraction(0), self.init)] + [(c.time, c.value) for c in self.changes if c.time > 0]
+        points = [(Fraction(0), self.init)] + [
+            (c.time, c.value) for c in self.changes if c.time > 0
+        ]
         if self.changes and self.changes[0].time == 0:
             points[0] = (Fraction(0), self.changes[0].value)
         out: list[tuple[Fraction, Fraction, Value]] = []
@@ -357,7 +365,9 @@ class Signal:
             if self.fmt == "dec":
                 return str(value)
             if self.fmt == "bin":
-                return "0b" + format(value, f"0{self.width}b" if (self.width and self.pad) else "b")
+                return "0b" + format(
+                    value, f"0{self.width}b" if (self.width and self.pad) else "b"
+                )
             digits = (self.width + 3) // 4 if (self.width and self.pad) else 1
             return "0x" + format(value, f"0{digits}X")
         return str(value)

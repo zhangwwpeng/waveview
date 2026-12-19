@@ -50,7 +50,9 @@ _WIDE_SYMBOLS = frozenset("←→↑↓↔⇒⇐…—–")
 Box2D = tuple[float, float, float, float]  # cx, cy, half_w, half_h
 
 
-_METRICS: ContextVar[FontMetrics] = ContextVar("waveview_font_metrics", default=DEFAULT_METRICS)
+_METRICS: ContextVar[FontMetrics] = ContextVar(
+    "waveview_font_metrics", default=DEFAULT_METRICS
+)
 
 
 @contextmanager
@@ -63,7 +65,9 @@ def use_metrics(metrics: FontMetrics) -> Iterator[None]:
         _METRICS.reset(token)
 
 
-def text_width(s: str, size: float, mono: bool = False, metrics: FontMetrics | None = None) -> float:
+def text_width(
+    s: str, size: float, mono: bool = False, metrics: FontMetrics | None = None
+) -> float:
     m = metrics or _METRICS.get()
     if m.advance is not None:
         # Known fixed-pitch primary font (sans and mono stacks both start with it):
@@ -73,7 +77,9 @@ def text_width(s: str, size: float, mono: bool = False, metrics: FontMetrics | N
         for ch in s:
             if unicodedata.category(ch) in ("Mn", "Me", "Cf"):
                 continue
-            w += size * (m.cjk if unicodedata.east_asian_width(ch) in ("W", "F") else m.advance)
+            w += size * (
+                m.cjk if unicodedata.east_asian_width(ch) in ("W", "F") else m.advance
+            )
         return w * m.safety
     w = 0.0
     for ch in s:
@@ -188,7 +194,9 @@ class TextSizes:
         return max(BADGE_HALF_H, self.badge * 0.67)
 
 
-WIDE_TEXT = TextSizes(label=15, group=14, value=13, badge=12, region=11.5, caption=13, title=18)
+WIDE_TEXT = TextSizes(
+    label=15, group=14, value=13, badge=12, region=11.5, caption=13, title=18
+)
 
 
 def _label_rail_x0(d: Diagram, sizes: TextSizes) -> float:
@@ -196,7 +204,11 @@ def _label_rail_x0(d: Diagram, sizes: TextSizes) -> float:
     open_names: list[str] = []
     for row in d.rows:
         common = 0
-        while common < len(open_names) and common < len(row.groups) and open_names[common] == row.groups[common]:
+        while (
+            common < len(open_names)
+            and common < len(row.groups)
+            and open_names[common] == row.groups[common]
+        ):
             common += 1
         del open_names[common:]
         for depth in range(common, len(row.groups)):
@@ -204,7 +216,11 @@ def _label_rail_x0(d: Diagram, sizes: TextSizes) -> float:
             label_w = max(label_w, depth * INDENT + text_width(gname, sizes.group))
             open_names.append(gname)
         is_ascii = all(ord(ch) < 128 for ch in row.label)
-        label_w = max(label_w, len(row.groups) * INDENT + text_width(row.label, sizes.label, mono=is_ascii))
+        label_w = max(
+            label_w,
+            len(row.groups) * INDENT
+            + text_width(row.label, sizes.label, mono=is_ascii),
+        )
     return PAD + label_w + 22
 
 
@@ -223,7 +239,11 @@ def _resolve_scale(
     wave_base = x0 + len(gaps) * GAP_W + PAD + 26
     if not clocks:
         default_scale = 900 / span
-        floor = (40.0 / float(visible_span)) if (d.width is not None and visible_span > 0) else 0.0
+        floor = (
+            (40.0 / float(visible_span))
+            if (d.width is not None and visible_span > 0)
+            else 0.0
+        )
     else:
         half = float(min(min(c.duty, 1 - c.duty) * c.period for c in clocks))
         floor = 5 / half
@@ -249,7 +269,9 @@ def _resolve_scale(
                 vis = _max_visible_span(t0, t1, gaps)
                 if vis <= 0:
                     continue
-                need_scale = (text_width(r.display(v), VALUE_SIZE, mono=True) + 18) / float(vis)
+                need_scale = (
+                    text_width(r.display(v), VALUE_SIZE, mono=True) + 18
+                ) / float(vis)
                 if need_scale > best_need:
                     best_need = need_scale
                     best_seg = (t0, t1, v)
@@ -263,7 +285,9 @@ def _resolve_scale(
                         "value": r.display(v),
                         "start": format_time(t0, d.timescale),
                         "end": format_time(t1, d.timescale),
-                        "min_width": round(wave_base + float(visible_span) * best_need, 2),
+                        "min_width": round(
+                            wave_base + float(visible_span) * best_need, 2
+                        ),
                         "need_px_per_ns": round(best_need / 1e9, 4),
                         "_scale": best_need,
                     }
@@ -271,8 +295,14 @@ def _resolve_scale(
 
     if d.width is not None:
         avail_wave_px = d.width - wave_base
-        target_scale = (avail_wave_px / float(visible_span)) if (visible_span > 0 and avail_wave_px > 0) else 0.0
-        scale = max(target_scale, floor, bus_max_scale, 1e9 if visible_span <= 0 else 0.0)
+        target_scale = (
+            (avail_wave_px / float(visible_span))
+            if (visible_span > 0 and avail_wave_px > 0)
+            else 0.0
+        )
+        scale = max(
+            target_scale, floor, bus_max_scale, 1e9 if visible_span <= 0 else 0.0
+        )
         drivers: list[dict[str, Any]] = []
         floor_width = wave_base + float(visible_span) * floor
         if floor_width > d.width + 0.05:
@@ -285,7 +315,9 @@ def _resolve_scale(
                     }
                 )
             else:
-                drivers.append({"kind": "label_rail", "min_width": round(floor_width, 2)})
+                drivers.append(
+                    {"kind": "label_rail", "min_width": round(floor_width, 2)}
+                )
         for item in bus_peaks:
             if item["min_width"] > d.width + 0.05:
                 drivers.append({k: val for k, val in item.items() if k != "_scale"})
@@ -294,7 +326,10 @@ def _resolve_scale(
     scale = max(default_scale, bus_max_scale)
     hit_cap = False
     drivers = []
-    if d.max_width is not None and wave_base + float(visible_span) * scale > d.max_width:
+    if (
+        d.max_width is not None
+        and wave_base + float(visible_span) * scale > d.max_width
+    ):
         cap_scale = max(1.0, d.max_width - wave_base) / span
         if floor > cap_scale:
             drivers.append(
@@ -369,17 +404,23 @@ def _bezier_path(cx: float, top: float, bottom: float, amp: float = 2.5) -> str:
     segs = _wave_segments(cx, top, bottom, amp)
     parts = [f"M{fmt(cx)},{fmt(top)}"]
     for c1x, c1y, c2x, c2y, ex, ey in segs:
-        parts.append(f"C{fmt(c1x)},{fmt(c1y)} {fmt(c2x)},{fmt(c2y)} {fmt(ex)},{fmt(ey)}")
+        parts.append(
+            f"C{fmt(c1x)},{fmt(c1y)} {fmt(c2x)},{fmt(c2y)} {fmt(ex)},{fmt(ey)}"
+        )
     return " ".join(parts)
 
 
-def _ribbon_path(cx1: float, cx2: float, top: float, bottom: float, amp: float = 2.5) -> str:
+def _ribbon_path(
+    cx1: float, cx2: float, top: float, bottom: float, amp: float = 2.5
+) -> str:
     """Closed mask ribbon bounded by two contoured S-curves."""
     segs1 = _wave_segments(cx1, top, bottom, amp)
     segs2 = _wave_segments(cx2, top, bottom, amp)
     parts = [f"M{fmt(cx1)},{fmt(top)}"]
     for c1x, c1y, c2x, c2y, ex, ey in segs1:
-        parts.append(f"C{fmt(c1x)},{fmt(c1y)} {fmt(c2x)},{fmt(c2y)} {fmt(ex)},{fmt(ey)}")
+        parts.append(
+            f"C{fmt(c1x)},{fmt(c1y)} {fmt(c2x)},{fmt(c2y)} {fmt(ex)},{fmt(ey)}"
+        )
     parts.append(f"L{fmt(cx2)},{fmt(bottom)}")
     # Walk segs2 backwards from bottom to top.
     n = len(segs2)
@@ -416,7 +457,9 @@ def _bezier_pt(
     return px, py
 
 
-def _collides(cx: float, cy: float, hw: float, hh: float, obstacles: list[Box2D]) -> int:
+def _collides(
+    cx: float, cy: float, hw: float, hh: float, obstacles: list[Box2D]
+) -> int:
     hits = 0
     for ox, oy, ohw, ohh in obstacles:
         if abs(cx - ox) < hw + ohw + 4 and abs(cy - oy) < hh + ohh + 3:
@@ -495,7 +538,9 @@ def _compute_layout(d: Diagram) -> DiagramLayout:
         else:
             sizes = WIDE_TEXT
             x0 = wide_x0
-            scale, hit_cap, wave_drivers = _resolve_scale(d, visible_span, gaps, end, x0)
+            scale, hit_cap, wave_drivers = _resolve_scale(
+                d, visible_span, gaps, end, x0
+            )
     stats = RenderStats(
         px_per_ns=scale / 1e9,
         target_width=d.width,
@@ -503,8 +548,16 @@ def _compute_layout(d: Diagram) -> DiagramLayout:
         width_drivers=wave_drivers,
     )
 
-    markers = [a for a in d.annotations if isinstance(a, Marker) and Fraction(0) <= a.time <= end]
-    measures = [a for a in d.annotations if isinstance(a, Measure) and a.end > 0 and a.start < end]
+    markers = [
+        a
+        for a in d.annotations
+        if isinstance(a, Marker) and Fraction(0) <= a.time <= end
+    ]
+    measures = [
+        a
+        for a in d.annotations
+        if isinstance(a, Measure) and a.end > 0 and a.start < end
+    ]
     arrows = [
         a
         for a in d.annotations
@@ -512,8 +565,14 @@ def _compute_layout(d: Diagram) -> DiagramLayout:
         and Fraction(0) <= a.src.time <= end
         and Fraction(0) <= a.dst.time <= end
     ]
-    regions = [a for a in d.annotations if isinstance(a, Region) and a.end > 0 and a.start < end]
-    notes = [a for a in d.annotations if isinstance(a, Note) and Fraction(0) <= a.time <= end]
+    regions = [
+        a
+        for a in d.annotations
+        if isinstance(a, Region) and a.end > 0 and a.start < end
+    ]
+    notes = [
+        a for a in d.annotations if isinstance(a, Note) and Fraction(0) <= a.time <= end
+    ]
 
     tm = TimeMap(x0, scale, gaps, end)
     x_end = tm.x(end)
@@ -542,7 +601,11 @@ def _compute_layout(d: Diagram) -> DiagramLayout:
             marker_max_right = cx + half_w
             widest_marker = (m, cx + half_w)
         marker_items.append((m, cx, lane_idx))
-    marker_band_h = (MARKER_BAND + max(0, len(marker_lane_rights) - 1) * 20) if marker_lane_rights else 0
+    marker_band_h = (
+        (MARKER_BAND + max(0, len(marker_lane_rights) - 1) * 20)
+        if marker_lane_rights
+        else 0
+    )
 
     measure_lanes: list[list[tuple[float, float]]] = []
     measure_items: list[tuple[Measure, int, float, float, float, str, bool]] = []
@@ -560,7 +623,9 @@ def _compute_layout(d: Diagram) -> DiagramLayout:
         measure_right = max(measure_right, occ_r + PAD)
         lane_idx = 0
         while lane_idx < len(measure_lanes):
-            if all(occ_r + 8 <= la or occ_l - 8 >= lb for la, lb in measure_lanes[lane_idx]):
+            if all(
+                occ_r + 8 <= la or occ_l - 8 >= lb for la, lb in measure_lanes[lane_idx]
+            ):
                 break
             lane_idx += 1
         if lane_idx == len(measure_lanes):
@@ -575,7 +640,9 @@ def _compute_layout(d: Diagram) -> DiagramLayout:
         y += TITLE_H
     y += marker_band_h
     markers_bottom = y
-    if d.rows and any(a.src.signal is a.dst.signal and a.src.signal is d.rows[0] for a in arrows):
+    if d.rows and any(
+        a.src.signal is a.dst.signal and a.src.signal is d.rows[0] for a in arrows
+    ):
         y += 14
     if d.rows and not d.rows[0].groups and any(n.row is d.rows[0] for n in notes):
         y += 18
@@ -685,10 +752,16 @@ def _compute_layout(d: Diagram) -> DiagramLayout:
     stats.height = round(height, 2)
     if d.width is not None:
         if title_right > d.width + 0.05 and d.title:
-            stats.width_drivers.append({"kind": "title", "value": d.title, "min_width": round(title_right, 2)})
+            stats.width_drivers.append(
+                {"kind": "title", "value": d.title, "min_width": round(title_right, 2)}
+            )
         if caption_right > d.width + 0.05 and widest_caption:
             stats.width_drivers.append(
-                {"kind": "caption", "value": widest_caption, "min_width": round(caption_right, 2)}
+                {
+                    "kind": "caption",
+                    "value": widest_caption,
+                    "min_width": round(caption_right, 2),
+                }
             )
         if note_min_right > d.width + 0.05 and widest_note is not None:
             stats.width_drivers.append(
@@ -699,7 +772,10 @@ def _compute_layout(d: Diagram) -> DiagramLayout:
                     "min_width": round(note_min_right, 2),
                 }
             )
-        if marker_right > max(d.width, x_end + PAD + 26) + 0.05 and widest_marker is not None:
+        if (
+            marker_right > max(d.width, x_end + PAD + 26) + 0.05
+            and widest_marker is not None
+        ):
             stats.width_drivers.append(
                 {
                     "kind": "marker",

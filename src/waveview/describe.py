@@ -33,7 +33,8 @@ def describe(d: Diagram) -> str:
             if c._gated:
                 if c.windows:
                     win = "、".join(
-                        f"{t(ws)}~{t(we) if we is not None else '∞'}" for ws, we in c.windows
+                        f"{t(ws)}~{t(we) if we is not None else '∞'}"
+                        for ws, we in c.windows
                     )
                 else:
                     win = "关闭"
@@ -54,7 +55,9 @@ def describe(d: Diagram) -> str:
                 continue
             parts_step.append(f"{sig.name} {sig.display(before)}→{sig.display(new)}")
         if parts_step:
-            lines.append(f"t={t(step.time):<10} {step.cause:<11} {', '.join(parts_step)}")
+            lines.append(
+                f"t={t(step.time):<10} {step.cause:<11} {', '.join(parts_step)}"
+            )
 
     for g in d.gaps:
         lines.append(f"省略：{t(g.start)} ~ {t(g.end)}")
@@ -70,7 +73,9 @@ def describe(d: Diagram) -> str:
         elif isinstance(a, Marker):
             lines.append(f"标记：{t(a.time)}{label}")
         elif isinstance(a, Measure):
-            lines.append(f"测量：{t(a.start)} ~ {t(a.end)}（{t(a.end - a.start)}）{label}")
+            lines.append(
+                f"测量：{t(a.start)} ~ {t(a.end)}（{t(a.end - a.start)}）{label}"
+            )
         elif isinstance(a, Note):
             lines.append(f"注释：{a.row.name}@{t(a.time)}{label}")
 

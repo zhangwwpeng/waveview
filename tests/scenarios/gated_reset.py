@@ -12,4 +12,10 @@ resume = d.posedge(clock)(data_q=1)
 d.region(reset, start, release, "异步复位")
 d.marker(resume, "恢复采样")
 d.expect_stable(output, start, resume)
-assert [row["time"] for row in d.sample(clock)] == ["10ns", "20ns", "50ns", "60ns", "90ns"]
+assert [row["time"] for row in d.sample(clock)] == [
+    "10ns",
+    "20ns",
+    "50ns",
+    "60ns",
+    "90ns",
+]
