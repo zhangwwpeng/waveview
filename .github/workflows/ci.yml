@@ -7,6 +7,9 @@ on:
 
 jobs:
   test:
+    # Gitea Actions also scans .github/workflows; the Gitea copy lives in
+    # .gitea/workflows and runs on the LAN host runner, not here.
+    if: ${{ github.server_url == 'https://github.com' }}
     strategy:
       fail-fast: false
       matrix:
