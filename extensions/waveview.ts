@@ -171,17 +171,17 @@ function resolveTimeoutMs(): number {
 	const raw = process.env.WAVEVIEW_TIMEOUT_MS?.trim();
 	if (raw) {
 		const parsed = Number(raw);
-		if (Number.isFinite(parsed) && parsed > 0) return parsed;
+		if (Number.isSafeInteger(parsed) && parsed > 0) return parsed;
 	}
 	return DEFAULT_TIMEOUT_MS;
 }
 
-function cacheSuccess(code: string, svgFence: string): void {
-	if (WAVE_CACHE.size >= MAX_CACHE_ENTRIES) {
-		const oldest = WAVE_CACHE.keys().next().value;
-		if (oldest !== undefined) WAVE_CACHE.delete(oldest);
+function cacheResult<Value>(cache: Map<string, Value>, key: string, value: Value): void {
+	if (cache.size >= MAX_CACHE_ENTRIES && !cache.has(key)) {
+		const oldest = cache.keys().next().value;
+		if (oldest !== undefined) cache.delete(oldest);
 	}
-	WAVE_CACHE.set(code, svgFence);
+	cache.set(key, value);
 }
 
 function failureBlock(why: string, code: string): string {
@@ -190,11 +190,13 @@ function failureBlock(why: string, code: string): string {
 
 export function renderWaveBlock(rawCode: string): string {
 	const code = dedentWaveCode(rawCode);
-	const hit = WAVE_CACHE.get(code);
+	const cmd = resolveWaveviewCmd(REPO_ROOT);
+	const timeout = resolveTimeoutMs();
+	const key = JSON.stringify([cmd, process.env.WAVEVIEW_FONT, process.env.WAVEVIEW_KITTY_CONF, code]);
+	const hit = WAVE_CACHE.get(key);
 	if (hit !== undefined) return hit;
 
-	const cmd = resolveWaveviewCmd(REPO_ROOT);
-	const failKey = (cmd ? cmd.join("\0") : "missing") + "\0" + code;
+	const failKey = `${timeout}:${key}`;
 	const failHit = FAILURE_CACHE.get(failKey);
 	if (failHit && Date.now() < failHit.expiresAt) return failHit.out;
 
@@ -203,11 +205,10 @@ export function renderWaveBlock(rawCode: string): string {
 			"未找到 waveview CLI，请先安装到 ~/.local/bin（例如 uv tool install git+https://github.com/zhangwwpeng/waveview）",
 			code,
 		);
-		FAILURE_CACHE.set(failKey, { out, expiresAt: Date.now() + FAILURE_TTL_MS });
+		cacheResult(FAILURE_CACHE, failKey, { out, expiresAt: Date.now() + FAILURE_TTL_MS });
 		return out;
 	}
 
-	const timeout = resolveTimeoutMs();
 	const proc = spawnSync(cmd[0], cmd.slice(1), {
 		cwd: tmpdir(),
 		env: childEnv(),
@@ -224,7 +225,7 @@ export function renderWaveBlock(rawCode: string): string {
 
 	if (!proc.error && proc.status === 0 && start >= 0 && end > start) {
 		const out = "```svg\n" + stdout.slice(start, end + 6) + "\n```";
-		cacheSuccess(code, out);
+		cacheResult(WAVE_CACHE, key, out);
 		return out;
 	}
 
@@ -241,7 +242,7 @@ export function renderWaveBlock(rawCode: string): string {
 		why = (stderr.trim() || stdout.trim() || fallback).split("\n").slice(-6).join("\n");
 	}
 	const out = failureBlock(why, code);
-	FAILURE_CACHE.set(failKey, { out, expiresAt: Date.now() + FAILURE_TTL_MS });
+	cacheResult(FAILURE_CACHE, failKey, { out, expiresAt: Date.now() + FAILURE_TTL_MS });
 	return out;
 }
 
@@ -296,9 +297,8 @@ export function replaceWaveFences(text: string): string {
 		}
 
 		if (closeIdx < 0) {
-			out.push(rawLine);
-			i++;
-			continue;
+			out.push(lines.slice(i).join(""));
+			break;
 		}
 
 		const head = info.split(/\s+/)[0] ?? "";

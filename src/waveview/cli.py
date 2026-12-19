@@ -17,7 +17,7 @@ from pathlib import Path
 
 from .diagram import Diagram
 from .errors import WaveError, WaveWarning
-from .inspect import inspect_diagram, to_dict
+from .inspect import format_report, to_dict
 
 _OPEN_FENCE_RE = re.compile(r"^([ \t]*)(`{3,}|~{3,})(.*)$")
 
@@ -59,8 +59,7 @@ def _scan_top_level_fences(raw: str) -> list[tuple[str, str, str]]:
                 close_idx = j
                 break
         if close_idx < 0:
-            i += 1
-            continue
+            break
         head = info.split()[0] if info else ""
         body = textwrap.dedent("".join(lines[i + 1 : close_idx]))
         fences.append((fence_char, head, body))
@@ -147,12 +146,13 @@ def _cmd_check(args: argparse.Namespace) -> int:
     for label, code in blocks:
         try:
             d, exec_warnings = _run_diagram_code(code, label)
-            info = to_dict(d, extra_warnings=exec_warnings)
+            info = to_dict(d, extra_warnings=exec_warnings, summary=args.summary,
+                           clock_names=args.clock, signal_names=args.signals)
             if not info["svg_valid"]:
                 any_error = True
             if not info["ok"]:
                 any_issue = True
-            reports.append((label, d, exec_warnings, info))
+            reports.append((d, info))
         except SystemExit as exc:
             any_error = True
             detail = "0" if exc.code is None else str(exc.code)
@@ -166,10 +166,10 @@ def _cmd_check(args: argparse.Namespace) -> int:
 
     if reports:
         if args.format == "json":
-            payload = reports[0][3] if len(reports) == 1 else [r[3] for r in reports]
+            payload = reports[0][1] if len(reports) == 1 else [info for _, info in reports]
             print(json.dumps(payload, ensure_ascii=False, indent=2))
         else:
-            chunks = [inspect_diagram(d, fmt="text", extra_warnings=w) for _, d, w, _ in reports]
+            chunks = [format_report(diagram, info) for diagram, info in reports]
             print("\n\n".join(chunks))
 
     if any_error:
@@ -232,6 +232,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_check.add_argument("source", nargs="?", default="-", help="脚本路径，或 '-' 从标准输入读取")
     p_check.add_argument("-f", "--format", choices=("text", "json"), default="text", help="输出格式")
     p_check.add_argument("--strict", action="store_true", help="出现任何告警或排版问题时返回非 0 退出码")
+    p_check.add_argument("--summary", action="store_true", help="只输出诊断和信号统计，省略逐拍采样表")
+    p_check.add_argument("--clock", action="append", metavar="NAME", help="选择采样时钟，可重复指定")
+    p_check.add_argument("--signals", action="append", metavar="NAMES", help="选择信号，以逗号分隔，可重复指定")
     p_check.set_defaults(func=_cmd_check)
 
     p_render = sub.add_parser("render", help="运行脚本并输出 SVG 或 PNG")

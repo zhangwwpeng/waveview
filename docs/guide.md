@@ -71,11 +71,11 @@ print(d.describe())
 
 ## 3. `Diagram` 构造参数详解
 
-```python
+```text
 Diagram(
     title: str | None = None,
     timescale: str = "ns",
-    end: str | int | float | None = None,
+    end: str | int | float | Fraction | None = None,
     theme: str = "bamboo",
     px_per_ns: float | None = None,
     warn_noop: bool = True,
@@ -114,10 +114,9 @@ cs_n = d.wire("cs_n", init=1, label="CS_n")
 
 ### 4.1 时钟 `d.clock()`（含门控时钟）
 
-```python
-clk = d.clock(
+```text
+clock(
     name: str,
-    *,
     freq: str | int | float | None = None,
     period: str | int | float | None = None,
     phase: str | int | float = 0,
@@ -152,11 +151,12 @@ sclk = d.clock("sclk", period="50ns", phase="45ns", idle=0, start="20ns", stop="
 
 ```python
 sclk = d.clock("sclk", period="50ns", phase="45ns", idle=0, gated=True, label="SCLK")
+cs_n = d.wire("cs_n", init=1)
 
 d.at("20ns")(cs_n=0)
 sclk.enable()          # 不传参时默认使用当前游标 d.now (20ns)
 for _ in range(8):
-    d.negedge(sclk)(...)
+    d.negedge(sclk)
 sclk.disable()         # 从当前游标时刻起关闭时钟，回到 idle 电平
 ```
 
@@ -214,10 +214,15 @@ with d.group("主机接口"):
 
 - **等待并同时赋值**（最常用）：等待方法返回 `Wait` 对象，直接紧跟括号传信号赋值，返回该时刻的 `Event`：
   ```python
+  clk = d.clock("clk", period="10ns")
+  d.wire("valid", init=0)
+  d.bus("data", width=8)
   e1 = d.posedge(clk)(valid=1, data=0xA5)
   ```
 - **先等后赋 / 分步赋值**：
   ```python
+  clk = d.clock("clk", period="10ns")
+  d.wire("req", init=0)
   d.posedge(clk)                # 只推进时间，不改变信号
   d.set(req=1)                  # 在当前游标时刻赋值
   ```
@@ -308,6 +313,8 @@ png_bytes = d.to_png(scale=2)          # 获取 PNG 二进制字节流
 
 ### 8.2 Notebook 与扩展内联渲染
 
+不同内容的 SVG 使用由内容生成的稳定 ID。同一张图需要在一个页面内联多次时，分别使用 `d.to_svg(id_prefix="left")` 和 `d.to_svg(id_prefix="right")`。前缀以英文字母或下划线开头，后续可含数字和连字符。根节点包含 `title` 和 `desc`，波形分组可用 `[data-signal="valid"]` 定位。
+
 - **Jupyter / IPython / Marimo**：`Diagram` 实现了 `_repr_svg_()`，在单元格最后一行直接写 `d` 即可直接内联出图。
 - **`omp` TUI 渲染插件**（[extensions/waveview.ts](../extensions/waveview.ts)）：通过 `omp install github:zhangwwpeng/waveview`（或本地仓库根目录执行 `omp plugin link .`）并在 `~/.omp/agent/config.yml` 开启 `extensionRenderers.assistantText: true` 后，回复中的 ```` ```python_wave ```` / ```` ~~~python_wave ```` 代码块会在后台运行并自动替换成内联 SVG（支持任意变量名的 `Diagram` 实例，子进程在系统临时目录 `tmpdir()`、精简白名单环境变量与默认 `8000ms` 超时下执行；可随时设 `WAVEVIEW_DISABLE=1` 临时禁用、`WAVEVIEW_BIN` 覆盖 CLI 路径、`WAVEVIEW_TIMEOUT_MS` 调整超时，同时仍请勿直接渲染来源不可信的恶意脚本）。
 
@@ -318,8 +325,13 @@ png_bytes = d.to_png(scale=2)          # 获取 PNG 二进制字节流
   1. 有事件或标注超出了手动设置的 `end`；
   2. 某信号从未被赋值过且初值为 `"x"`（整行全是未知阴影）。
 - **`d.sample(clk, edge="rise", *, include_gaps=False)`**：按时钟有效边沿逐拍采样全部信号，返回 `[{"edge": 1, "time": "0ns", "time_s": 0.0, "signals": {name: {"sampled": ..., "after": ..., "changed": bool}}}, ...]`，其中 `sampled` 为边沿到达前一瞬间的值（触发器采样值），`after` 为边沿后的更新值。
-- **`d.handshakes(clk, valid, ready, *, edge="rise", active=1, include_gaps=False)` / `d.expect_handshake(..., include_gaps=False)` / `d.expect_stable(...)`**：声明式协议核对原语——自动按 `sampled` 语义找出或断言所有 `valid && ready` 握手拍（默认与 `sample()` 一致跳过 `gap` 内部不可见边沿；写偏一拍会指出当前拍实际采样值、刚变化需下拍采样的提示及真实握手边沿），以及检查等待窗口内载荷保持稳定且无 `x`/`z`。
-- **`d.to_dict()` / `d.inspect(fmt="text" | "json")`**：一次输出 `ok`、`svg_valid`、画布尺寸与布局诊断（`truncated_labels` / `dropped_labels` / `crowded_arrows` / `crowded_notes` / `crowded_regions`）、`warnings`、`layout_issues`、`steps` 及各时钟 `clock_samples`，让 AI 无需生成或读取 PNG 图片即可完成版式与时序双重验证。
+- **`d.handshakes(clk, valid, ready, *, edge="rise", active=1, include_gaps=False)` / `d.expect_handshake(..., include_gaps=False)`** 按 `sampled` 值查找或断言握手。比较使用归一化后的信号值，十进制总线上的字符串标签 `"1"` 与整数 `1` 不相等。断言的采样沿必须位于 `[0, d.end)`。默认跳过 `gap` 内部的不可见边沿，`include_gaps=True` 只恢复这些边沿，仍不包含 `d.end`。
+- **`d.expect_stable(...)`** 检查等待窗口内载荷是否保持稳定，默认禁止 `x` / `z`。
+- **`d.to_dict()` / `d.inspect(fmt="text" | "json")`** 返回 `ok`、`svg_valid`、画布尺寸与布局诊断、`warnings`、`layout_issues`、`steps` 及各时钟 `clock_samples`。`canvas` 中的 `truncated_labels`、`dropped_labels`、`crowded_arrows`、`crowded_notes` 和 `crowded_regions` 分别记录总线截断、丢字和标注拥挤。
+- **`canvas.crowded_ticks`** 记录最终 SVG 中间距不足 4px 的相邻刻度或单位。`first` 和 `second` 是两段文字，`gap_px` 为负表示重叠。
+- **`canvas.clipped_text`** 记录预计超出画布的文字、锚点 `x` / `y` 和各方向的 `overflow_px`。检查使用 SVG 坐标、字号与字体度量估算文字范围，实际显示受终端字体回退影响。两类新诊断都会令 `ok` 为 `false`，`waveview check --strict` 返回 2。
+
+波形布局宽度达到 1170px 时，标题、分组、信号名、总线值和标注会使用更大字号。若加宽左侧标签栏会突破自动宽度上限，分组与信号名保留原字号。总线值按分段独立判断，放大后空间不足时先恢复 11px，再根据可用空间决定是否截断。
 
 ### 8.4 CLI 命令与 Skill 封装
 
@@ -328,10 +340,20 @@ png_bytes = d.to_png(scale=2)          # 获取 PNG 二进制字节流
 ```bash
 waveview check examples/apb.py               # 打印自检摘要 + describe() + @posedge 采样表
 waveview check examples/apb.py --format json # 结构化 JSON，供脚本或 AI 解析
+waveview check examples/handshake.py --summary --strict
+waveview check examples/cdc.py --clock clkb --signals s1,s2
 waveview check - --strict                    # 从 stdin 读取 Python 或 ```python_wave 块；有警告/拥挤退出码为 2
 waveview render examples/apb.py -o out/apb.svg
 waveview render examples/apb.py -o -         # 直接向 stdout 输出 SVG（omp 插件即通过该命令调用）
 ```
+
+`--clock` 可重复指定，`--signals` 接受逗号分隔的声明名。筛选后仅展示所选时钟、信号统计和采样表。`--summary` 进一步省略采样表。两种模式均可配合 `--format json`，`--strict` 仍检查整张图。时钟筛选选择采样域，信号统计始终覆盖整个时间窗口。
+
+统计窗口为 `[0, end)`。`transitions` 仅计实际变化，含零时刻赋值。`hidden_transitions` 统计严格落在合并后断轴内部的变化。`outside_assignments` 统计 `end` 及之后的赋值次数。`final` 是结束时刻前的值。若要核对断轴内握手，请显式指定信号并比较 `d.handshakes()` 的 `include_gaps=True` 和默认结果。
+
+请在同一张图内使用事件、等待对象、时刻和锚点。修改门控窗口后，若已赋值的触发沿消失或编号变化，`check` 会报告告警，赋值仍保留在原时刻。
+
+`diagnostic_codes` 按类别去重，正常时为空列表。`WV001` 表示 SVG 无效，`WV002` 表示有告警。`WV101` 至 `WV107` 分别表示总线截断、总线丢字、箭头拥挤、注释拥挤、区域拥挤、刻度拥挤和文字越界。详情见 `warnings`、`layout_issues` 与 `canvas`。
 
 - **`waveview` Skill**：完整闭环规范（TUI ```` ```python_wave ```` 画图规则、发前 `waveview check -` 自检清单与 JSON Schema）保存在 [skills/waveview/SKILL.md](../skills/waveview/SKILL.md)。
 

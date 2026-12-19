@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import warnings
 import xml.etree.ElementTree as ET
+from collections.abc import Iterator
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Literal
 
 from .diagram import Event, Wait
 from .errors import WaveError, WaveWarning
-from .layout import TimeMap, _merge_gaps
-from .model import Arrow, Clock, EdgeKind, Marker, Measure, Note, Region, Signal, Value
+from .layout import AXIS_H, TimeMap, _merge_gaps, text_width
+from .model import Arrow, Clock, EdgeKind, Gap, Marker, Measure, Note, Region, Signal, Value
 from .svg import render_with_stats
 from .units import format_freq, format_time
 
@@ -28,6 +29,8 @@ def _format_width_driver(drv: dict[str, Any]) -> str:
         return f"时钟最小周期宽度 (需 ≥{min_w:g}px)"
     if kind == "label_rail":
         return f"左侧标签栏与边距 (需 ≥{min_w:g}px)"
+    if kind == "axis":
+        return f"时间轴刻度与单位 (需 ≥{min_w:g}px)"
     if kind == "caption":
         return f"图注过长 (需 ≥{min_w:g}px)"
     if kind == "title":
@@ -47,15 +50,27 @@ def _edge_index(clk: Clock, kind: EdgeKind, t: Fraction) -> int:
     return clk._count_gated_edges(kind, t)
 
 
-def _value_after_edge(d: Diagram, clock: Clock, t: Fraction, sig: Signal) -> Value:
-    """Return ``sig``'s value after synchronous updates driven by ``clock`` at ``t``."""
-    after = sig.value_at(t)
-    matching = [s for s in d.steps if s.edge_clock is clock and s.edge_time == t]
-    for step in sorted(matching, key=lambda s: s.time):
-        for s, _old, new in step.changes:
-            if s is sig:
-                after = new
-    return after
+def _edge_updates(d: Diagram, clock: Clock) -> dict[Fraction, dict[Signal, Value]]:
+    updates: dict[Fraction, dict[Signal, Value]] = {}
+    for step in sorted(d.steps, key=lambda step: step.time):
+        if step.edge_clock is clock and step.edge_time is not None:
+            values = updates.setdefault(step.edge_time, {})
+            for signal, _, value in step.changes:
+                values[signal] = value
+    return updates
+
+
+def _sample_times(d: Diagram, clock: Clock, edge: EdgeKind, include_gaps: bool) -> Iterator[Fraction]:
+    if edge not in ("rise", "fall"):
+        raise WaveError(f'edge 只能是 "rise" 或 "fall"，收到的是 {edge!r}')
+    end = d.end
+    gaps = [] if include_gaps else _merge_gaps(d.gaps, end)
+    for start, stop in TimeMap(0.0, 1.0, gaps, end).visible():
+        if clock._edge_kind_at(start) == edge:
+            yield start
+        for time, kind in clock.edges_between(start, stop):
+            if kind == edge and time < end:
+                yield time
 
 
 def sample_clock(
@@ -64,6 +79,7 @@ def sample_clock(
     edge: EdgeKind = "rise",
     *,
     include_gaps: bool = False,
+    signals: list[Signal] | None = None,
 ) -> list[dict[str, Any]]:
     """Sample all signals at every active ``edge`` of ``clk`` within ``[0, d.end)``.
 
@@ -72,49 +88,28 @@ def sample_clock(
     - ``after`` is the signal value at ``t`` (after synchronous updates at ``t``).
     """
     clock = d._clock(clk)
-    if edge not in ("rise", "fall"):
-        raise WaveError(f'edge 只能是 "rise" 或 "fall"，收到的是 {edge!r}')
-
-    end = d.end
-    gaps = _merge_gaps(d.gaps, end)
-    intervals = [(Fraction(0), end)] if include_gaps else TimeMap(0.0, 1.0, gaps, end).visible()
-    signals = [r for r in d.rows if isinstance(r, Signal)]
+    updates = _edge_updates(d, clock)
+    if signals is None:
+        signals = [r for r in d.rows if isinstance(r, Signal)]
 
     samples: list[dict[str, Any]] = []
-    seen_times: set[Fraction] = set()
-    for a, b in intervals:
-        if a >= end:
-            continue
-        b_clamped = min(b, end)
-        edge_times: list[Fraction] = []
-        if clock._edge_kind_at(a) == edge and a < end:
-            edge_times.append(a)
-        for t, kind in clock.edges_between(a, b_clamped):
-            if kind == edge and t < end:
-                edge_times.append(t)
-
-        for t in edge_times:
-            if t in seen_times:
-                continue
-            seen_times.add(t)
-            sig_map: dict[str, dict[str, Any]] = {}
-            for sig in signals:
-                before = sig.value_before(t)
-                after = _value_after_edge(d, clock, t, sig)
-                changed = type(before) is not type(after) or before != after
-                sig_map[sig.name] = {
-                    "sampled": sig.display(before),
-                    "after": sig.display(after),
-                    "changed": changed,
-                }
-            samples.append(
-                {
-                    "edge": _edge_index(clock, edge, t),
-                    "time": format_time(t, d.timescale),
-                    "time_s": float(t),
-                    "signals": sig_map,
-                }
-            )
+    for time in _sample_times(d, clock, edge, include_gaps):
+        current = updates.get(time, {})
+        sig_map: dict[str, dict[str, Any]] = {}
+        for sig in signals:
+            before = sig.value_before(time)
+            after = current[sig] if sig in current else sig.value_at(time)
+            sig_map[sig.name] = {
+                "sampled": sig.display(before),
+                "after": sig.display(after),
+                "changed": type(before) is not type(after) or before != after,
+            }
+        samples.append({
+            "edge": _edge_index(clock, edge, time),
+            "time": format_time(time, d.timescale),
+            "time_s": float(time),
+            "signals": sig_map,
+        })
     return samples
 
 
@@ -132,14 +127,12 @@ def find_handshakes(
     clock = d._clock(clk)
     v_sig = d._signal_ref(valid)
     r_sig = d._signal_ref(ready)
-    v_target = v_sig.display(d._normalise(v_sig, active))
-    r_target = r_sig.display(d._normalise(r_sig, active))
-    rows = sample_clock(d, clock, edge=edge, include_gaps=include_gaps)
+    v_target = d._normalise(v_sig, active)
+    r_target = d._normalise(r_sig, active)
     return [
-        {"edge": row["edge"], "time": row["time"], "time_s": row["time_s"]}
-        for row in rows
-        if row["signals"][v_sig.name]["sampled"] == v_target
-        and row["signals"][r_sig.name]["sampled"] == r_target
+        {"edge": _edge_index(clock, edge, time), "time": format_time(time, d.timescale), "time_s": float(time)}
+        for time in _sample_times(d, clock, edge, include_gaps)
+        if v_sig.value_before(time) == v_target and r_sig.value_before(time) == r_target
     ]
 
 
@@ -188,10 +181,12 @@ def expect_handshake(
                 label = "上升" if edge == "rise" else "下降"
                 raise WaveError(f'{format_time(raw_t, d.timescale)} 不是时钟 "{clock.name}" 的有效{label}沿')
 
+        end = d.end
+        if edge_t >= end:
+            raise WaveError(f'握手边沿 {format_time(edge_t, d.timescale)} 超出采样范围 [0, {format_time(end, d.timescale)})')
         if not include_gaps:
-            end = d.end
             visible = TimeMap(0.0, 1.0, _merge_gaps(d.gaps, end), end).visible()
-            if edge_t < end and not any(a <= edge_t <= b for a, b in visible):
+            if not any(a <= edge_t <= b for a, b in visible):
                 raise WaveError(
                     f'{format_time(edge_t, d.timescale)} 位于 gap 省略区间内（如确实要断言该拍，请传 include_gaps=True）'
                 )
@@ -204,8 +199,9 @@ def expect_handshake(
             idx = _edge_index(clock, edge, edge_t)
             sym = "↑" if edge == "rise" else "↓"
             t_str = format_time(edge_t, d.timescale)
-            v_after = _value_after_edge(d, clock, edge_t, v_sig)
-            r_after = _value_after_edge(d, clock, edge_t, r_sig)
+            current = _edge_updates(d, clock).get(edge_t, {})
+            v_after = current.get(v_sig, v_sig.value_at(edge_t))
+            r_after = current.get(r_sig, r_sig.value_at(edge_t))
             hints: list[str] = []
             if not v_ok and type(v_after) is type(v_val) and v_after == v_val:
                 hints.append(f'"{v_sig.name}" 在该沿才刚变为 {v_sig.display(v_after)}，要到下一拍才会被采样')
@@ -274,12 +270,93 @@ def expect_stable(
     return initial
 
 
+def _check_svg_text(
+    root: ET.Element, diagram: Diagram, axis_y: float
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Check the final SVG coordinates independently of the placement algorithm."""
+    width = float(root.attrib["width"])
+    height = float(root.attrib["height"])
+    metrics = diagram._fonts.metrics
+    clipped = []
+    ticks = []
+    for element in root.iter("{http://www.w3.org/2000/svg}text"):
+        label = element.text
+        if not label:
+            continue
+        size = float(element.attrib["font-size"])
+        baseline = float(element.attrib["y"])
+        mono = element.get("font-family") == diagram._fonts.mono
+        span = text_width(label, size, mono=mono, metrics=metrics)
+        anchor = element.get("text-anchor", "start")
+        left = float(element.attrib["x"]) - {"start": 0, "middle": 0.5, "end": 1}[anchor] * span
+        right = left + span
+        overflow = {
+            "left": -left,
+            "right": right - width,
+            "top": size * 0.8 - baseline,
+            "bottom": baseline + size * 0.25 - height,
+        }
+        outside = {side: round(distance, 2) for side, distance in overflow.items() if distance > 0.02}
+        if outside:
+            clipped.append({"label": label, "x": float(element.attrib["x"]), "y": baseline, "overflow_px": outside})
+        if axis_y <= baseline < axis_y + AXIS_H:
+            ticks.append((left, right, label))
+
+    crowded = []
+    previous_right = -float("inf")
+    previous_label = ""
+    for left, right, label in sorted(ticks):
+        gap = round(left - previous_right, 2)
+        if gap < 3.98:
+            crowded.append({"first": previous_label, "second": label, "gap_px": gap})
+        if right > previous_right:
+            previous_right, previous_label = right, label
+    return crowded, clipped
+
+
+def _signal_summary(signal: Signal, end: Fraction, gaps: list[Gap]) -> dict[str, Any]:
+    previous = signal.init
+    transitions = hidden = outside = 0
+    gap_index = 0
+    for change in signal.changes:
+        if change.time >= end:
+            outside += 1
+            continue
+        if change.value == previous:
+            continue
+        previous = change.value
+        transitions += 1
+        while gap_index < len(gaps) and gaps[gap_index].end <= change.time:
+            gap_index += 1
+        if gap_index < len(gaps) and gaps[gap_index].start < change.time:
+            hidden += 1
+    return {
+        "name": signal.name, "kind": signal.kind, "init": signal.display(signal.init),
+        "final": signal.display(previous), "transitions": transitions,
+        "hidden_transitions": hidden, "outside_assignments": outside,
+    }
+
+
 def to_dict(
     d: Diagram,
     extra_warnings: list[str] | None = None,
+    *,
+    summary: bool = False,
+    clock_names: list[str] | None = None,
+    signal_names: list[str] | None = None,
 ) -> dict[str, Any]:
     """Return full timing semantics, rendered SVG metrics, warnings, and layout diagnostics."""
     ts = d.timescale
+    clocks = [row for row in d.rows if isinstance(row, Clock)]
+    signals = [row for row in d.rows if isinstance(row, Signal)]
+    if clock_names is not None:
+        clocks = list(dict.fromkeys(d._clock(name) for name in clock_names))
+    if signal_names is not None:
+        names = [name.strip() for group in signal_names for name in group.split(",")]
+        if not all(names):
+            raise WaveError("--signals 需要非空信号名，例如 --signals valid,ready")
+        signals = [d._signal(name) for name in dict.fromkeys(names)]
+    focused = summary or clock_names is not None or signal_names is not None
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", WaveWarning)
         d.check()
@@ -288,13 +365,23 @@ def to_dict(
     svg, stats = render_with_stats(d)
     svg_valid = True
     svg_error: str | None = None
+    crowded_ticks = []
+    clipped_text = []
     try:
-        ET.fromstring(svg)
+        root = ET.fromstring(svg)
     except ET.ParseError as exc:
         svg_valid = False
         svg_error = str(exc)
+    else:
+        crowded_ticks, clipped_text = _check_svg_text(root, d, stats.axis_y)
 
     layout_issues: list[str] = []
+    for item in crowded_ticks:
+        layout_issues.append(f'刻度拥挤："{item["first"]}" 与 "{item["second"]}" 间距 {item["gap_px"]:g}px，需至少 4px')
+    directions = {"left": "左", "right": "右", "top": "上", "bottom": "下"}
+    for item in clipped_text:
+        detail = "、".join(f"{directions[side]}侧 {amount:g}px" for side, amount in item["overflow_px"].items())
+        layout_issues.append(f'文字越界："{item["label"]}" 超出画布{detail}')
     for item in stats.truncated_labels:
         layout_issues.append(
             f'总线截断：{item["signal"]}@{item["start"]}~{item["end"]} 值 "{item["value"]}" 被截断为 "{item["shown"]}"'
@@ -333,9 +420,8 @@ def to_dict(
             "传 d.bus(..., pad=False) 省略前导零，或用 d.gap(...) 折叠长空闲"
         )
 
-    clocks = [r for r in d.rows if isinstance(r, Clock)]
-    signals = [r for r in d.rows if isinstance(r, Signal)]
     end = d.end
+    gaps_merged = _merge_gaps(d.gaps, end)
 
     clock_data = [
         {
@@ -356,6 +442,54 @@ def to_dict(
         }
         for c in clocks
     ]
+
+    ok = svg_valid and not all_warnings and not layout_issues
+    findings = {
+        "WV001": not svg_valid,
+        "WV002": all_warnings,
+        "WV101": stats.truncated_labels,
+        "WV102": stats.dropped_labels,
+        "WV103": stats.crowded_arrows,
+        "WV104": stats.crowded_notes,
+        "WV105": stats.crowded_regions,
+        "WV106": crowded_ticks,
+        "WV107": clipped_text,
+    }
+
+    report: dict[str, Any] = {
+        "ok": ok,
+        "diagnostic_codes": [code for code, present in findings.items() if present],
+        "svg_valid": svg_valid,
+        "svg_error": svg_error,
+        "title": d.title,
+        "timescale": ts,
+        "theme": d.theme,
+        "font": {"families": list(d._fonts.families), "source": d._fonts.source},
+        "end": format_time(end, ts),
+        "canvas": {
+            "width": stats.width,
+            "height": stats.height,
+            "px_per_ns": round(stats.px_per_ns, 4),
+            "target_width": stats.target_width,
+            "hit_width_cap": stats.hit_width_cap,
+            "width_drivers": stats.width_drivers,
+            "truncated_labels": stats.truncated_labels,
+            "dropped_labels": stats.dropped_labels,
+            "crowded_arrows": stats.crowded_arrows,
+            "crowded_notes": stats.crowded_notes,
+            "crowded_regions": stats.crowded_regions,
+            "crowded_ticks": crowded_ticks,
+            "clipped_text": clipped_text,
+        },
+        "warnings": all_warnings,
+        "layout_issues": layout_issues,
+        "clocks": clock_data,
+    }
+    if focused:
+        report["signals"] = [_signal_summary(signal, end, gaps_merged) for signal in signals]
+        if not summary:
+            report["clock_samples"] = {clock.name: sample_clock(d, clock, signals=signals) for clock in clocks}
+        return report
 
     signal_data = [
         {
@@ -452,34 +586,8 @@ def to_dict(
                 }
             )
 
-    gaps_merged = _merge_gaps(d.gaps, end)
-    ok = svg_valid and not all_warnings and not layout_issues
-
     return {
-        "ok": ok,
-        "svg_valid": svg_valid,
-        "svg_error": svg_error,
-        "title": d.title,
-        "timescale": ts,
-        "theme": d.theme,
-        "font": {"families": list(d._fonts.families), "source": d._fonts.source},
-        "end": format_time(end, ts),
-        "canvas": {
-            "width": stats.width,
-            "height": stats.height,
-            "px_per_ns": round(stats.px_per_ns, 4),
-            "target_width": stats.target_width,
-            "hit_width_cap": stats.hit_width_cap,
-            "width_drivers": stats.width_drivers,
-            "truncated_labels": stats.truncated_labels,
-            "dropped_labels": stats.dropped_labels,
-            "crowded_arrows": stats.crowded_arrows,
-            "crowded_notes": stats.crowded_notes,
-            "crowded_regions": stats.crowded_regions,
-        },
-        "warnings": all_warnings,
-        "layout_issues": layout_issues,
-        "clocks": clock_data,
+        **report,
         "signals": signal_data,
         "steps": step_data,
         "clock_samples": {c.name: sample_clock(d, c, "rise") for c in clocks},
@@ -501,7 +609,10 @@ def inspect_diagram(
     info = to_dict(d, extra_warnings=extra_warnings)
     if fmt == "json":
         return json.dumps(info, ensure_ascii=False, indent=2)
+    return format_report(d, info)
 
+
+def format_report(d: Diagram, info: dict[str, Any]) -> str:
     status = "OK" if info["ok"] else ("ERROR" if not info["svg_valid"] else "WARN")
     canvas = info["canvas"]
     font_tag = "+".join(info["font"]["families"]) if info["font"]["families"] else "default"
@@ -512,6 +623,8 @@ def inspect_diagram(
     if canvas["target_width"] is not None and canvas["width_drivers"]:
         reasons = "、".join(_format_width_driver(drv) for drv in canvas["width_drivers"])
         lines.append(f"宽度自适应：目标 {canvas['target_width']:g}px -> 实际 {canvas['width']:g}px（{reasons}）")
+    if info["diagnostic_codes"]:
+        lines.append("诊断编号：" + ", ".join(info["diagnostic_codes"]))
     if info["svg_error"]:
         lines.append(f"SVG 解析失败：{info['svg_error']}")
     if info["warnings"]:
@@ -524,10 +637,22 @@ def inspect_diagram(
             lines.append(f"  - {msg}")
 
     lines.append("")
-    lines.append("=== 时序脚本摘要 (describe) ===")
-    lines.append(d.describe())
+    if "steps" in info:
+        lines.append("=== 时序脚本摘要 (describe) ===")
+        lines.append(d.describe())
+    else:
+        if info["title"]:
+            lines.append(f'标题：{info["title"]}')
+        for clock in info["clocks"]:
+            lines.append(f'时钟 {clock["name"]}  {clock["freq"]}  周期 {clock["period"]}')
+        lines.append("=== 信号统计 ===")
+        for signal in info["signals"]:
+            lines.append(
+                f'{signal["name"]}  {signal["init"]} → {signal["final"]}  跳变 {signal["transitions"]} 次'
+                f'  断轴内 {signal["hidden_transitions"]} 次  窗口外赋值 {signal["outside_assignments"]} 次'
+            )
 
-    samples_by_clock: dict[str, list[dict[str, Any]]] = info["clock_samples"]
+    samples_by_clock: dict[str, list[dict[str, Any]]] = info.get("clock_samples", {})
     if samples_by_clock and info["signals"]:
         lines.append("")
         lines.append("=== 时钟上升沿采样 (@posedge) ===")

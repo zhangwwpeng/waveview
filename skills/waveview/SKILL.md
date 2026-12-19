@@ -10,13 +10,18 @@ Use `waveview` for TUI waveform diagrams (```` ```python_wave ```` blocks render
 ## Quick API Cheat Sheet
 
 ```python
+from waveview import Diagram
+
 d = Diagram(title="...", theme="bamboo", width=900)  # theme: bamboo (default)|light|dark; font=None (auto kitty.conf -> built-in default, or "default"/font list); width targets total px (mutually exclusive with px_per_ns); max_width=2400.0 (None=uncapped); warn_noop=True
 clk = d.clock("clk", freq="100MHz", phase=0, duty=0.5, tco=0)  # or period="10ns"; gated=True, idle=0|1
-valid = d.wire("valid", init=0, label="VALID")                 # values: 0, 1, "x", "z"
-data = d.bus("data", init="x", width=32, fmt="hex", pad=False) # fmt: hex|dec|bin; pad=False omits leading 0s
-with d.group("Channel"): ...                                   # nested left-rail group brackets
+with d.group("Channel"):
+    valid = d.wire("valid", init=0, label="VALID")
+    ready = d.wire("ready", init=0, label="READY")
+    data = d.bus("data", init="x", width=32, fmt="hex", pad=False)
 
 e1 = d.posedge(clk, n=1)(valid=1, data=0x270F)  # also negedge/delay/at/gap + d.set(...)
+d.posedge(clk)(ready=1)
+e2 = d.posedge(clk)(valid=0, data="x")
 d.arrow(e1.valid, (ready, e2), "handshake")     # src/dst: Point, clk.posedge(n), sig.at(t), d.point(row, ref), or (row, TimeRef)
 d.region(data, e1, e2, "burst"); d.marker(e2, "hs"); d.measure(e1, e2, "latency")
 d.note(clk, e2, "hs beat"); d.caption("Note 1: ...", "Note 2: ...")  # self-contained text footer
@@ -55,10 +60,12 @@ EOF
 
 Confirm before replying (Zero PNG Policy — **never** generate or read PNGs to inspect):
 - Exit `0` (`[waveview check] OK`, `svg=valid`)
-- Zero `truncated_labels`, `dropped_labels`, `crowded_arrows`, `crowded_notes`, `crowded_regions`
+- Zero `truncated_labels`, `dropped_labels`, `crowded_arrows`, `crowded_notes`, `crowded_regions`, `crowded_ticks`, `clipped_text`
 - `@posedge` sample table & `describe()` steps match the intended protocol (or check `waveview check <script.py> --format json` / `d.to_dict()` / `d.inspect("json")` programmatically).
 
 If `truncated_labels` or crowding occurs: use `width=900` (or `max_width=None` when hitting `2400px`), `pad=False` on wide buses, `d.gap(...)` for idle spans, or shorten labels / move text to `d.caption(...)`.
+
+For long reports use `waveview check script.py --summary --strict`. To inspect specific samples use `waveview check script.py --clock clk --signals valid,ready,data --strict`. Both check the full diagram. Only the latter includes the sample table.
 
 ## References (Read On Demand Only)
 

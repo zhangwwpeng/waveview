@@ -132,6 +132,64 @@ def test_inspect_text_and_json_formats():
         d.inspect("yaml")  # type: ignore[arg-type]
 
 
+def test_cli_summary_preserves_checks_and_skips_sample_generation(monkeypatch, capsys):
+    script = """from waveview import Diagram
+d = Diagram(end=50, warn_noop=False)
+d.clock('clk', period=10)
+d.wire('valid', init=0)
+d.wire('unused')
+d.set(valid=1)
+d.at(5)(valid=1)
+d.at(10)
+d.gap(20)
+d.at(20)(valid=0)
+d.at(50)(valid=1)
+"""
+    monkeypatch.setattr("waveview.inspect.sample_clock", lambda *args, **kwargs: pytest.fail("sampled in summary"))
+    monkeypatch.setattr("sys.stdin", io.StringIO(script))
+    assert cli_main(["check", "-", "--summary", "--signals", "valid", "--strict", "-f", "json"]) == 2
+    info = json.loads(capsys.readouterr().out)
+    assert info["diagnostic_codes"] == ["WV002"]
+    assert any("unused" in message for message in info["warnings"])
+    assert "steps" not in info and "clock_samples" not in info
+    assert info["signals"] == [{"name": "valid", "kind": "wire", "init": "0", "final": "0",
+                               "transitions": 2, "hidden_transitions": 1, "outside_assignments": 1}]
+
+
+def test_cli_signal_and_clock_selection(monkeypatch, capsys):
+    script = """from waveview import Diagram
+d = Diagram(end=40)
+d.clock('aclk', period=10)
+d.clock('bclk', period=8)
+d.wire('valid', init=0)
+d.wire('ready', init=1)
+d.wire('payload', init=0)
+d.at(8)(valid=1)
+d.gap(16)(ready=0)
+"""
+    monkeypatch.setattr("sys.stdin", io.StringIO(script))
+    options = ["check", "-", "--clock", "bclk", "--signals", "ready, valid", "--signals", "valid", "--strict"]
+    assert cli_main([*options, "-f", "json"]) == 0
+    info = json.loads(capsys.readouterr().out)
+    assert list(info["clock_samples"]) == ["bclk"]
+    assert [row["name"] for row in info["signals"]] == ["ready", "valid"]
+    assert all(row["hidden_transitions"] == 0 for row in info["signals"])
+    assert [row["edge"] for row in info["clock_samples"]["bclk"]] == [1, 2, 4, 5]
+    assert all(list(row["signals"]) == ["ready", "valid"] for row in info["clock_samples"]["bclk"])
+    monkeypatch.setattr("sys.stdin", io.StringIO(script))
+    assert cli_main(options) == 0
+    text = capsys.readouterr().out
+    assert "@posedge" in text and "aclk" not in text and "payload" not in text
+
+
+@pytest.mark.parametrize("flag,typo,expected", [("--clock", "clkk", "clk"), ("--signals", "vaild", "valid")])
+def test_cli_selection_suggests_declared_names(monkeypatch, capsys, flag, typo, expected):
+    script = "from waveview import Diagram\nd = Diagram()\nd.clock('clk', period=10)\nd.wire('valid', init=1)"
+    monkeypatch.setattr("sys.stdin", io.StringIO(script))
+    assert cli_main(["check", "-", flag, typo]) == 1
+    assert f'你是不是想写 "{expected}"' in capsys.readouterr().err
+
+
 def test_cli_check_file_and_stdin_markdown_fence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys):
     script = tmp_path / "sample.py"
     script.write_text(
@@ -419,6 +477,74 @@ def test_crowded_regions_detection_and_cli_strict(
     monkeypatch.setattr("sys.stdin", io.StringIO(script))
     assert cli_main(["check", "-", "--strict"]) == 2
     assert "区域拥挤：" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("issue", ["crowded_ticks", "clipped_text"])
+def test_strict_checks_final_svg_text(monkeypatch, capsys, issue):
+    def displaced_text(diagram):
+        svg, stats = render_with_stats(diagram)
+        root = ET.fromstring(svg)
+        labels = list(root.iter("{http://www.w3.org/2000/svg}text"))
+        if issue == "crowded_ticks":
+            ticks = [label for label in labels if label.get("text-anchor") == "middle"]
+            ticks[1].set("x", ticks[0].attrib["x"])
+        else:
+            labels[0].set("x", "-5")
+            labels[0].set("y", "0")
+        return ET.tostring(root, encoding="unicode"), stats
+
+    monkeypatch.setattr("waveview.inspect.render_with_stats", displaced_text)
+    script = "from waveview import Diagram\nd = Diagram(end='50ns')\nd.wire('sig', init=0)"
+    monkeypatch.setattr("sys.stdin", io.StringIO(script))
+    assert cli_main(["check", "-", "--strict", "--format", "json"]) == 2
+    info = json.loads(capsys.readouterr().out)
+    assert info["svg_valid"] and not info["ok"]
+    assert len(info["layout_issues"]) == 1
+    finding = info["canvas"][issue][0]
+    assert info["diagnostic_codes"] == ["WV106" if issue == "crowded_ticks" else "WV107"]
+    if issue == "crowded_ticks":
+        assert finding["gap_px"] < 0
+        assert "刻度拥挤" in info["layout_issues"][0]
+    else:
+        assert finding["label"] == "sig"
+        assert finding["overflow_px"] == {"left": 5, "top": 10}
+        assert "文字越界" in info["layout_issues"][0]
+
+
+@pytest.mark.parametrize("time", [20, 30])
+@pytest.mark.parametrize("include_gaps", [False, True])
+def test_handshake_cannot_be_asserted_outside_sample_window(time, include_gaps):
+    diagram = Diagram(end=20)
+    clock = diagram.clock("clk", period=10)
+    valid = diagram.wire("valid", init=1)
+    ready = diagram.wire("ready", init=1)
+    with pytest.raises(WaveError, match="超出采样范围"):
+        diagram.expect_handshake(clock, valid, ready, at=time, include_gaps=include_gaps)
+
+
+def test_handshakes_compare_bus_values_before_display_formatting():
+    diagram = Diagram(end=30)
+    clock = diagram.clock("clk", period=10)
+    valid = diagram.bus("valid", init="1", fmt="dec")
+    ready = diagram.bus("ready", init=1, fmt="dec")
+    diagram.at(10)(valid="0x1")
+    assert diagram.expect_handshake(clock, valid, ready, count=1, at=20) == [
+        {"edge": 3, "time": "20ns", "time_s": 2e-8}
+    ]
+
+
+def test_delayed_updates_are_ordered_by_time_and_scoped_to_the_driving_clock():
+    diagram = Diagram(end=25)
+    clock = diagram.clock("clk", period=10, tco=2)
+    other = diagram.clock("other", period=10)
+    diagram.wire("flag", init="x")
+    launch = diagram.posedge(clock)
+    diagram.at(15)(flag=0)
+    launch(flag=1)
+    driven = diagram.sample(clock)
+    observed = diagram.sample(other)
+    assert [row["signals"]["flag"]["after"] for row in driven] == ["1", "1", "0"]
+    assert [row["signals"]["flag"]["after"] for row in observed] == ["x", "1", "0"]
 
 
 def test_handshakes_expect_handshake_and_expect_stable():

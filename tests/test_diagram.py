@@ -97,6 +97,49 @@ def test_unknown_signal_suggests_close_name():
         d.posedge(clk)(rqe=1)
 
 
+def test_time_handles_cannot_cross_diagram_boundaries():
+    first, clock, *_ = make()
+    second, other, signal, _ = make()
+    wait = first.posedge(clock, 2)
+    event = wait(req=1)
+    for reference in (wait, event, event.req, clock.posedge(1), first.now):
+        with pytest.raises(WaveError, match="不属于当前图表"):
+            second.at(reference)
+        with pytest.raises(WaveError, match="不属于当前图表"):
+            signal.at(reference)
+        with pytest.raises(WaveError, match="不属于当前图表"):
+            second.note(other, reference, "foreign")
+    assert not second.now.started and not second.annotations
+
+
+def test_gating_edit_invalidates_trigger_or_renumbers_it():
+    diagram = Diagram(end=50)
+    clock = diagram.clock("clk", period=10, gated=True, tco=1)
+    clock.enable(0)
+    diagram.wire("valid", init=0)
+    diagram.posedge(clock, 3)(valid=1)
+    assert diagram.to_dict()["ok"]
+    clock.disable(5).enable(18)
+    assert "触发沿已变为 clk↑#2" in diagram.to_dict()["warnings"][0]
+    clock.disable(19)
+    assert "触发沿已消失" in diagram.to_dict()["warnings"][0]
+
+
+def test_assignment_error_includes_previous_value_and_cause():
+    diagram, clock, *_ = make()
+    event = diagram.posedge(clock, 2)(req=1)
+    with pytest.raises(WaveError, match="10ns.*clk↑#2 写入 1.*@10ns 写入 0"):
+        diagram.at(10)(req=0)
+    with pytest.raises(WaveError, match='10ns.*你是不是想写 "req"'):
+        diagram.set(rqe=1)
+    with pytest.raises(WaveError, match="合法范围 0~255"):
+        diagram.set(data=256)
+    with pytest.raises(WaveError, match='你是不是想写 "req"'):
+        event["rqe"]
+    with pytest.raises(WaveError, match='你是不是想写 "req"'):
+        diagram.note("rqe", 10, "typo")
+
+
 def test_clock_cannot_be_assigned():
     d, clk, *_ = make()
     with pytest.raises(WaveError, match="时钟"):

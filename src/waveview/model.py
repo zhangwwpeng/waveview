@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import math
+from bisect import bisect_left, bisect_right, insort_right
 from dataclasses import dataclass, field
 from fractions import Fraction
+from operator import attrgetter
 from typing import Any, Literal
 
 from .errors import WaveError, warn
@@ -285,6 +287,9 @@ class Change:
     value: Value
 
 
+_change_time = attrgetter("time")
+
+
 @dataclass(eq=False)
 class Signal:
     name: str
@@ -312,32 +317,21 @@ class Signal:
         return Point(self, t)
 
     def value_at(self, t: Fraction) -> Value:
-        value = self.init
-        for c in self.changes:
-            if c.time <= t:
-                value = c.value
-            else:
-                break
-        return value
+        index = bisect_right(self.changes, t, key=_change_time)
+        return self.changes[index - 1].value if index else self.init
 
     def value_before(self, t: Fraction) -> Value:
-        value = self.init
-        for c in self.changes:
-            if c.time < t:
-                value = c.value
-            else:
-                break
-        return value
+        index = bisect_left(self.changes, t, key=_change_time)
+        return self.changes[index - 1].value if index else self.init
 
     def change_at(self, t: Fraction) -> Change | None:
-        for c in self.changes:
-            if c.time == t:
-                return c
+        index = bisect_left(self.changes, t, key=_change_time)
+        if index < len(self.changes) and self.changes[index].time == t:
+            return self.changes[index]
         return None
 
     def add(self, t: Fraction, value: Value) -> None:
-        self.changes.append(Change(t, value))
-        self.changes.sort(key=lambda c: c.time)
+        insort_right(self.changes, Change(t, value), key=_change_time)
 
     def segments(self, end: Fraction) -> list[tuple[Fraction, Fraction, Value]]:
         """Constant-value intervals covering [0, end], collapsing consecutive equal values."""

@@ -69,8 +69,38 @@ def test_every_theme_renders(theme):
     svg = d.to_svg()
     ET.fromstring(svg)
     assert THEMES[theme]["bg"] in svg
-    assert f'id="wv-{theme}-hi-grad"' in svg
-    assert f'url(#wv-{theme}-' not in svg or f'id="wv-{theme}-' in svg
+    assert f'id="wv-{theme}-' in svg
+    assert f'url(#wv-{theme}-' in svg
+
+
+def test_inline_svg_ids_metadata_and_signal_groups():
+    from waveview import Diagram, WaveError
+
+    def diagram(title):
+        result = Diagram(title=title, end=30)
+        result.wire("req", init=1)
+        result.bus("addr", init=3)
+        result.arrow(("req", 0), ("addr", 10), "request")
+        result.measure(0, 20, "wait")
+        result.caption("A & B < C")
+        return result
+
+    first = diagram('A & B < C id="wv-bamboo-test"')
+    svg = first.to_svg()
+    assert svg == diagram(first.title).to_svg()
+    seen = set()
+    for document in [svg, diagram("Other").to_svg(), first.to_svg(id_prefix="copy")]:
+        root = ET.fromstring(document)
+        ids = {el.attrib["id"] for el in root.iter() if "id" in el.attrib}
+        assert ids and ids.isdisjoint(seen)
+        seen.update(ids)
+        refs = {value[5:-1] for el in root.iter() for value in el.attrib.values() if value.startswith("url(#")}
+        assert refs and refs <= ids
+        assert {el.get("data-signal") for el in root if "data-signal" in el.attrib} == {"req", "addr"}
+        assert "A & B < C" in root.findtext("{http://www.w3.org/2000/svg}desc")
+    assert ET.fromstring(svg).findtext("{http://www.w3.org/2000/svg}title") == first.title
+    with pytest.raises(WaveError, match="id_prefix"):
+        first.to_svg(id_prefix='bad" prefix')
 
 
 def test_save_creates_parent_dirs_and_repr_svg(tmp_path):
@@ -247,6 +277,94 @@ def test_long_clock_diagram_targets_terminal_width_and_wide_axis_stays_readable(
     assert len(ticks) >= 3
     assert all(size >= 20 for _, size in ticks)
     assert all((b[0] - a[0]) * 900 / wide_stats.width >= 38 for a, b in zip(ticks, ticks[1:]))
+
+
+def test_wide_diagrams_enlarge_labels_and_keep_narrow_bus_values_intact():
+    from waveview import Diagram
+
+    def font_sizes(scale):
+        diagram = Diagram(title="Transfer", end="200ns", px_per_ns=scale)
+        with diagram.group("Channel"):
+            diagram.bus("payload", init="0123456789")
+            diagram.at("8ns")(payload="IDLE")
+        diagram.marker("30ns", "Start")
+        diagram.measure("50ns", "100ns", "Latency")
+        diagram.caption("Timing")
+        root = ET.fromstring(diagram.to_svg())
+        return {el.text: float(el.attrib["font-size"]) for el in root.iter("{http://www.w3.org/2000/svg}text")}
+
+    regular = font_sizes(4)
+    wide = font_sizes(10)
+    for label in ("Transfer", "Channel", "payload", "IDLE", "Start", "Latency", "Timing"):
+        assert wide[label] > regular[label]
+    assert wide["0123456789"] == 11
+
+
+def test_wide_label_rail_does_not_force_bus_truncation():
+    from waveview import Diagram
+
+    diagram = Diagram(end="100ns", max_width=1340)
+    diagram.bus("payload", label="DATA_BUFFER_RESPONSE", init="A" * 160)
+    report = diagram.to_dict()
+    assert report["ok"]
+    assert report["canvas"]["width"] <= 1340
+    assert "A" * 160 in diagram.to_svg()
+
+
+@pytest.mark.parametrize("unit", ["ms", "ns"])
+def test_axis_ticks_clear_each_other_across_gap(unit):
+    from waveview import Diagram
+    from waveview.layout import text_width
+
+    diagram = Diagram(end=f"2100{unit}", timescale=unit, width=2300, font="Iosevka")
+    diagram.wire("sig", init=0)
+    diagram.at(f"1008{unit}")
+    diagram.gap(f"992{unit}")
+    canvas = diagram.to_dict()["canvas"]
+    assert not canvas["clipped_text"] and not canvas["crowded_ticks"]
+    root = ET.fromstring(diagram.to_svg())
+    ticks = [el for el in root.iter("{http://www.w3.org/2000/svg}text") if el.get("text-anchor") == "middle"]
+    assert any(float(el.text) >= 2000 for el in ticks)
+    previous_right = 0
+    for tick in ticks:
+        center = float(tick.get("x"))
+        half = text_width(tick.text, float(tick.get("font-size")), mono=True, metrics=diagram._fonts.metrics) / 2
+        assert center - half >= previous_right + 4
+        previous_right = center + half
+
+
+@pytest.mark.parametrize("limit", [900, 1020])
+def test_axis_unit_respects_automatic_width_cap(limit):
+    from waveview import Diagram
+    from waveview.layout import text_width
+    from waveview.svg import render_with_stats
+
+    diagram = Diagram(end="1000000000000000ns", max_width=limit)
+    diagram.wire("sig", init=0)
+    svg, stats = render_with_stats(diagram)
+    root = ET.fromstring(svg)
+    assert stats.width <= limit
+    assert float(root.get("width")) <= limit
+    labels = list(root.iter("{http://www.w3.org/2000/svg}text"))
+    unit = next(el for el in labels if el.text == "ns")
+    unit_left = float(unit.get("x"))
+    assert unit_left + text_width("ns", 10, mono=True) <= stats.width
+    last = [el for el in labels if el.get("text-anchor") == "middle"][-1]
+    assert float(last.get("x")) + text_width(last.text, 10, mono=True) / 2 + 4 <= unit_left
+
+
+def test_ticks_stay_distinct_after_gap_beyond_float_precision():
+    from waveview import Diagram
+
+    start = 10**18
+    diagram = Diagram(end=start + 100, width=900)
+    diagram.wire("sig", init=0)
+    diagram.gap(start)
+    root = ET.fromstring(diagram.to_svg())
+    ticks = [int(el.text) for el in root.iter("{http://www.w3.org/2000/svg}text") if el.get("text-anchor") == "middle"]
+    assert len(ticks) >= 2
+    assert ticks == sorted(set(ticks))
+    assert start <= ticks[0] < ticks[-1] <= start + 100
 
 
 def test_axis_unit_stays_inside_canvas_for_large_timestamps():

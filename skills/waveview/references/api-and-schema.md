@@ -2,13 +2,11 @@
 
 ## 1. Diagram Construction & Signals
 
-```python
-from waveview import Diagram
-
-d = Diagram(
+```text
+Diagram(
     title: str | None = None,
-    timescale: str = "ns",        # "ps" | "ns" | "us" | "ms" | "s"
-    end: str | int | float | None = None,
+    timescale: str = "ns",        # "fs" | "ps" | "ns" | "us" | "ms" | "s"
+    end: str | int | float | Fraction | None = None,
     theme: str = "bamboo",        # "bamboo" (default) | "light" | "dark"
     px_per_ns: float | None = None,
     warn_noop: bool = True,
@@ -60,7 +58,7 @@ Event handles & non-mutating `Point` / `TimeRef` anchors (**no hardcoded `"30ns"
 - `d.caption(*texts: str)` — explanatory footer note line(s) rendered below the bottom time axis (multiline strings split on `\n`; automatically expands SVG canvas height/width)
 - `d.describe() -> str` — chronological action playback (`old->new`).
 - `d.check() -> None` — emits `WaveWarning` if content exceeds `end` or any signal remains un-driven with `init="x"`.
-- `d.to_svg() -> str` / `d.to_png(scale=2) -> bytes` / `d.save(path, scale=2) -> None` (`.svg` or `.png`).
+- `d.to_svg(*, id_prefix=None) -> str` / `d.to_png(scale=2) -> bytes` / `d.save(path, scale=2) -> None` (`.svg` or `.png`). Use distinct prefixes for repeated inline copies of identical content.
 
 ## 4. Self-Check & Timing Recognition API
 
@@ -80,7 +78,7 @@ Event handles & non-mutating `Point` / `TimeRef` anchors (**no hardcoded `"30ns"
     }
     ```
   - `sampled`: signal value strictly before the edge (`value_before(t)`).
-  - `after`: signal value at the edge (`value_at(t)`).
+  - `after` includes updates driven by this edge, including delayed `tco` assignments. Other clocks see changes at their actual timestamps.
   - `changed`: `True` when `sampled != after`.
 - `d.handshakes(clk, valid, ready, *, edge="rise", active=1, include_gaps=False) -> list[dict]`
   - Returns `[{"edge": 4, "time": "30ns", "time_s": 3e-8}, ...]` for all active edges where both `valid` and `ready` are sampled at `active`.
@@ -93,7 +91,8 @@ Event handles & non-mutating `Point` / `TimeRef` anchors (**no hardcoded `"30ns"
 
 ### CLI (`waveview`)
 
-- `waveview check [source="-"] [--format text|json] [--strict]`
+- `waveview check [source="-"] [--format text|json] [--strict] [--summary] [--clock NAME] [--signals NAME,...]`
+  - Filters select clocks and signals for reporting. Repeat the options to combine selections. Diagnostics still cover the full diagram. Filtered reports replace the script and segments with per-signal `init`, `final`, `transitions`, `hidden_transitions`, `outside_assignments`. `--summary` also omits `clock_samples`.
   - `source`: path to `.py` script, Markdown snippet, or `-` for stdin.
   - Automatically extracts dedented code from ```` ```python_wave ```` / ```` ~~~python_wave ```` / fenced blocks for Markdown inputs (even after prose), runs `.py` files directly without scanning docstring fences, and executes with `__name__ = "__waveview_cli__"` and UTF-8 stdio so `if __name__ == "__main__":` blocks are skipped.
   - Picks `d` if it is a `Diagram`, otherwise the last instantiated `Diagram` in module globals.
@@ -106,9 +105,12 @@ Event handles & non-mutating `Point` / `TimeRef` anchors (**no hardcoded `"30ns"
 
 ### `waveview check --format json` / `d.to_dict()` Schema
 
+`diagnostic_codes` lists each detected category once. `WV001` denotes invalid SVG, `WV002` warnings, `WV101` truncated labels, `WV102` dropped labels, `WV103` crowded arrows, `WV104` crowded notes, `WV105` crowded regions, `WV106` crowded ticks and `WV107` clipped text.
+
 ```json
 {
   "ok": true,
+  "diagnostic_codes": [],
   "svg_valid": true,
   "svg_error": null,
   "title": "APB3 Transfer",
@@ -127,7 +129,9 @@ Event handles & non-mutating `Point` / `TimeRef` anchors (**no hardcoded `"30ns"
     "dropped_labels": [],
     "crowded_arrows": [],
     "crowded_notes": [],
-    "crowded_regions": []
+    "crowded_regions": [],
+    "crowded_ticks": [],
+    "clipped_text": []
   },
   "warnings": [],
   "layout_issues": [],
@@ -269,6 +273,7 @@ sclk.enable("40ns")
 for bit in (0, 1, 1, 0):
     d.negedge(sclk)(mosi=bit)
 d.posedge(sclk)
+d.negedge(sclk)
 sclk.disable(d.now)
 d.delay("20ns")(cs_n=1, mosi=0)
 ```

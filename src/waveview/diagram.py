@@ -41,10 +41,18 @@ from .themes import THEMES
 from .units import TIME_UNITS, format_time, parse_freq, parse_phase, parse_time
 
 
+def _suggest(name: str, options: list[str]) -> str:
+    if not isinstance(name, str):
+        return ""
+    matches = difflib.get_close_matches(name, options, n=1)
+    return f'，你是不是想写 "{matches[0]}"？' if matches else ""
+
+
 class Instant:
     """A bare point in time, as returned by ``d.now``."""
 
-    def __init__(self, time: Fraction, *, started: bool = True):
+    def __init__(self, time: Fraction, *, started: bool = True, diagram: Diagram | None = None):
+        self._diagram = diagram
         self._time = time
         self.started = started
 
@@ -90,7 +98,7 @@ class Event:
         signal = self._signals.get(key)
         if signal is None:
             assigned = "、".join(self._signals) or "（无）"
-            raise WaveError(f'这个事件没有给信号 "{key}" 赋值，它赋值的信号是：{assigned}')
+            raise WaveError(f'这个事件没有给信号 "{key}" 赋值，它赋值的信号是：{assigned}' + _suggest(key, list(self._signals)))
         return Point(signal, self._time)
 
     def __repr__(self) -> str:
@@ -377,13 +385,14 @@ class Diagram:
 
     @property
     def now(self) -> Instant:
-        return Instant(self._now or Fraction(0), started=self._now is not None)
+        return Instant(self._now or Fraction(0), started=self._now is not None, diagram=self)
 
     def _clock(self, clk: Clock | str) -> Clock:
         if isinstance(clk, str):
             row = self._names.get(clk)
             if not isinstance(row, Clock):
-                raise WaveError(f'"{clk}" 不是已声明的时钟')
+                names = [row.name for row in self.rows if isinstance(row, Clock)]
+                raise WaveError(f'"{clk}" 不是已声明的时钟' + _suggest(clk, names))
             return row
         if not isinstance(clk, Clock):
             raise WaveError(f"需要一个时钟（d.clock(...) 的返回值），收到的是 {clk!r}")
@@ -516,13 +525,8 @@ class Diagram:
         if isinstance(row, Clock):
             raise WaveError(f'"{name}" 是时钟，时钟会自动生成，不能赋值')
         signals = [n for n, r in self._names.items() if isinstance(r, Signal)]
-        hint = difflib.get_close_matches(name, signals, n=1)
-        msg = f'信号 "{name}" 不存在'
-        if hint:
-            msg += f'，你是不是想写 "{hint[0]}"？'
-        else:
-            msg += f"。已声明的信号：{'、'.join(signals) or '（无）'}"
-        raise WaveError(msg)
+        hint = _suggest(name, signals) or f"。已声明的信号：{'、'.join(signals) or '（无）'}"
+        raise WaveError(f'信号 "{name}" 不存在{hint}')
 
     def _signal_ref(self, sig: Signal | str) -> Signal:
         if isinstance(sig, str):
@@ -563,7 +567,7 @@ class Diagram:
                 raise WaveError(f'总线 "{sig.name}" 的整数值不能是负数，收到的是 {value}')
             if sig.width is not None and value >= 1 << sig.width:
                 raise WaveError(
-                    f'总线 "{sig.name}" 是 {sig.width} 位，装不下 {value}（{hex(value)}）'
+                    f'总线 "{sig.name}" 是 {sig.width} 位，装不下 {value}（{hex(value)}），合法范围 0~{(1 << sig.width) - 1}'
                 )
             return value
         raise WaveError(f'总线 "{sig.name}" 的值要写成整数或字符串，收到的是 {value!r}')
@@ -581,12 +585,20 @@ class Diagram:
             raise WaveError("赋值时至少要给一个信号，比如 d.set(req=1)")
         prepared: list[tuple[str, Signal, Value, Value]] = []
         for name, raw in values.items():
-            sig = self._signal(name)
-            value = self._normalise(sig, raw)
-            if sig.change_at(t) is not None:
+            try:
+                sig = self._signal(name)
+                value = self._normalise(sig, raw)
+            except WaveError as error:
+                raise WaveError(f'{format_time(t, self.timescale)}（{cause}）赋值失败：{error}') from error
+            previous = sig.change_at(t)
+            if previous is not None:
+                origin = next(
+                    (step.cause for step in self.steps if step.time == t and any(row is sig for row, _, _ in step.changes)),
+                    "直接赋值",
+                )
                 raise WaveError(
                     f'信号 "{name}" 在 {format_time(t, self.timescale)} 已经赋值过一次了，'
-                    "同一时刻不能赋值两次"
+                    f"同一时刻不能赋值两次（上次 {origin} 写入 {sig.display(previous.value)}，本次 {cause} 写入 {sig.display(value)}）"
                 )
             old = sig.value_at(t)
             prepared.append((name, sig, value, old))
@@ -611,8 +623,17 @@ class Diagram:
         return parse_time(value, self.timescale)
 
     def _resolve(self, ref: TimeRef) -> Fraction:
-        if isinstance(ref, (Event, Point, Instant, Wait)):
-            return ref._time if not isinstance(ref, Point) else ref.time
+        if isinstance(ref, Point):
+            self._row(ref.signal)
+            return ref.time
+        if isinstance(ref, Event):
+            for signal in ref._signals.values():
+                self._row(signal)
+            return ref._time
+        if isinstance(ref, (Instant, Wait)):
+            if ref._diagram is not None and ref._diagram is not self:
+                raise WaveError(f"{type(ref).__name__} 时间引用不属于当前图表")
+            return ref._time
         if isinstance(ref, (str, int, float, Fraction)) and not isinstance(ref, bool):
             return self._time(ref)
         raise WaveError(f"需要一个时间点（事件、时间字符串或 d.now），收到的是 {ref!r}")
@@ -621,7 +642,7 @@ class Diagram:
         if isinstance(row, str):
             found = self._names.get(row)
             if found is None:
-                raise WaveError(f'"{row}" 不是已声明的信号或时钟')
+                raise WaveError(f'"{row}" 不是已声明的信号或时钟' + _suggest(row, list(self._names)))
             return found
         if not isinstance(row, (Clock, Signal)):
             raise WaveError(f"需要一个信号或时钟，收到的是 {row!r}")
@@ -788,6 +809,18 @@ class Diagram:
         """Warnings about a diagram that draws but probably isn't what was meant."""
         if self._end is not None and self._last_time() > self._end:
             warn(f"有事件或标注超出了 end={format_time(self._end, self.timescale)}，超出的部分不会画出来")
+        for step in self.steps:
+            clock, time = step.edge_clock, step.edge_time
+            if clock is None or not clock._gated or time is None:
+                continue
+            kind = clock._edge_kind_at(time)
+            if kind is None:
+                warn(f"门控窗口变化后 {step.cause} 的触发沿已消失，赋值仍在 {format_time(step.time, self.timescale)}")
+            else:
+                symbol = "↑" if kind == "rise" else "↓"
+                current = f"{clock.name}{symbol}#{clock._count_gated_edges(kind, time)}"
+                if current != step.cause.partition("+")[0]:
+                    warn(f"门控窗口变化后 {step.cause} 的触发沿已变为 {current}，请核对赋值时刻")
         for r in self.rows:
             if isinstance(r, Signal) and not r.changes and r.init == "x":
                 warn(f'信号 "{r.name}" 从来没被赋值过，初始值也是 "x"，整根都会画成未知')
@@ -884,11 +917,12 @@ class Diagram:
 
         return inspect_diagram(self, fmt=fmt)
 
-    def to_svg(self) -> str:
+    def to_svg(self, *, id_prefix: str | None = None) -> str:
+        """Use a distinct id_prefix for each inline copy of the same diagram."""
         from .svg import render
 
         self.check()
-        return render(self)
+        return render(self, id_prefix=id_prefix)
 
     def _repr_svg_(self) -> str:
         return self.to_svg()

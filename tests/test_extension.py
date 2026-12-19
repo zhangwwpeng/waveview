@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from waveview import WaveError
 from waveview.cli import _extract_blocks
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -111,6 +112,39 @@ console.log(JSON.stringify({{
         "- item\n  ~~~python_wave\n  d = Diagram()\n  ~~~\n"
     )
     assert _extract_blocks(md_for_cli, "test.md") == [("test.md", "d = Diagram()\n")]
+
+
+def test_unclosed_outer_fence_and_streaming_stay_literal():
+    markdown = "````markdown\n```python_wave\nd = Diagram()\n```\n"
+    result = _run_node(f"""
+import register, * as ext from {json.dumps(EXT.as_uri())};
+const markdown = {json.dumps(markdown)};
+let render;
+register({{ registerAssistantTextRenderer: callback => {{ render = callback; }} }});
+const streaming = render({{ text: markdown.slice(13), streaming: true }});
+console.log(JSON.stringify({{ literal: ext.replaceWaveFences(markdown) === markdown, skipped: streaming === undefined }}));
+""")
+    assert result == {"literal": True, "skipped": True}
+    with pytest.raises(WaveError, match="没有找到"):
+        _extract_blocks(markdown, "unfinished.md")
+
+
+def test_waveview_ts_cache_tracks_font_and_command_changes():
+    result = _run_node(f"""
+import * as ext from {json.dumps(EXT.as_uri())};
+const code = "from waveview import Diagram\\nd = Diagram(title='cache')";
+process.env.WAVEVIEW_FONT = "Iosevka";
+const first = ext.renderWaveBlock(code);
+process.env.WAVEVIEW_FONT = "JetBrains Mono";
+const second = ext.renderWaveBlock(code);
+process.env.WAVEVIEW_BIN = "/nonexistent/waveview";
+const missing = ext.renderWaveBlock(code);
+console.log(JSON.stringify({{ first, second, missing }}));
+""")
+    assert result["first"].startswith("```svg")
+    assert result["first"] != result["second"]
+    assert "'JetBrains Mono'" in result["second"]
+    assert "未找到可执行文件" in result["missing"]
 
 
 def test_waveview_ts_error_recovery_timeout_and_isolation(tmp_path: Path):

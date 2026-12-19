@@ -82,6 +82,8 @@ uv sync
 ```bash
 waveview check examples/apb.py               # 校验 SVG 合法性、布局拥挤/截断、并打印 @posedge 采样表
 waveview check examples/apb.py --format json # 输出完整 JSON（含 canvas、clock_samples、steps）
+waveview check examples/handshake.py --summary --strict
+waveview check examples/cdc.py --clock clkb --signals s1,s2
 waveview check - --strict <<'EOF'            # 直接校验 stdin 中的 Python 或 ```python_wave 代码块
 ...
 EOF
@@ -113,5 +115,11 @@ uv run waveview check examples/apb.py      # 布局自检 + 时序文本识别�
 uv run waveview render examples/cdc.py -o out/cdc.svg
 uv run python examples/cdc.py              # 渲染示例并输出到 out/
 uv run pytest                              # 运行单元测试与快照比对
+WAVEVIEW_STRESS_CASES=5000 uv run pytest -q tests/test_stress.py
+WAVEVIEW_STRESS_CASES=5000 uv run pytest 'tests/test_stress.py::test_random_diagram[1234]'
 UPDATE_SNAPSHOTS=1 uv run pytest           # 确认渲染改动符合预期后更新快照
 ```
+
+默认测试包含 12 个固定随机种子。扩展运行时，`WAVEVIEW_STRESS_CASES` 指定从 0 开始的种子数量。失败时可用 pytest 输出中的编号替换 `1234`，单独复现。随机测试用独立的整数时间模型核对门控时钟、断轴前后的边沿编号、信号采样与握手，并检查混合标注和 SVG 渲染的一致性。
+
+`tests/scenarios/` 中的脚本覆盖 AXI4 五通道并发、异步 FIFO 指针同步、停钟复位和寄存器输出延迟。可用 `uv run waveview check tests/scenarios/axi_channels.py --strict` 查看采样表及布局诊断。

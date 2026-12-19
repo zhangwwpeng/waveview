@@ -44,6 +44,9 @@ def test_parse_phase_angle_and_time():
 
 
 def test_format_time():
+    assert format_time(parse_time("1fs"), "ns") == "0.000001ns"
+    assert format_time(parse_time("1.000001ns"), "ns") == "1.000001ns"
+    assert format_time((10**18 + 20) * NS, digits=0) == "1000000000000000020ns"
     assert format_time(Fraction(1, 143 * 10**6), "ns") == "6.993ns"
     assert format_time(Fraction(0)) == "0ns"
     assert format_time(20 * NS) == "20ns"

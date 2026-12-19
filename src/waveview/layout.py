@@ -7,7 +7,7 @@ import unicodedata
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any
 
@@ -34,6 +34,7 @@ AXIS_H = 32
 GAP_W = 20
 DEFAULT_MIN_WIDTH = 640
 DEFAULT_TARGET_WIDTH = 900
+WIDE_RATIO = 1.3
 LABEL_SIZE = 12.5
 VALUE_SIZE = 11
 CAPTION_SIZE = 11
@@ -160,6 +161,7 @@ def _max_visible_span(t0: Fraction, t1: Fraction, gaps: list[Gap]) -> Fraction:
 class RenderStats:
     width: float = 0.0
     height: float = 0.0
+    axis_y: float = 0.0
     px_per_ns: float = 0.0
     target_width: float | None = None
     hit_width_cap: bool = False
@@ -171,7 +173,25 @@ class RenderStats:
     crowded_regions: list[dict[str, Any]] = field(default_factory=list)
 
 
-def _label_rail_x0(d: Diagram) -> float:
+@dataclass(frozen=True)
+class TextSizes:
+    label: float = LABEL_SIZE
+    group: float = 12
+    value: float = VALUE_SIZE
+    badge: float = 10.5
+    region: float = 10
+    caption: float = CAPTION_SIZE
+    title: float = 15.5
+
+    @property
+    def badge_half_height(self) -> float:
+        return max(BADGE_HALF_H, self.badge * 0.67)
+
+
+WIDE_TEXT = TextSizes(label=15, group=14, value=13, badge=12, region=11.5, caption=13, title=18)
+
+
+def _label_rail_x0(d: Diagram, sizes: TextSizes) -> float:
     label_w = 0.0
     open_names: list[str] = []
     for row in d.rows:
@@ -181,10 +201,10 @@ def _label_rail_x0(d: Diagram) -> float:
         del open_names[common:]
         for depth in range(common, len(row.groups)):
             gname = row.groups[depth]
-            label_w = max(label_w, depth * INDENT + text_width(gname, 12))
+            label_w = max(label_w, depth * INDENT + text_width(gname, sizes.group))
             open_names.append(gname)
         is_ascii = all(ord(ch) < 128 for ch in row.label)
-        label_w = max(label_w, len(row.groups) * INDENT + text_width(row.label, LABEL_SIZE, mono=is_ascii))
+        label_w = max(label_w, len(row.groups) * INDENT + text_width(row.label, sizes.label, mono=is_ascii))
     return PAD + label_w + 22
 
 
@@ -295,12 +315,14 @@ def _resolve_scale(
     return scale, hit_cap, drivers
 
 
-def _nice_step(raw: float) -> float:
+def _nice_step(raw: float) -> Fraction:
     exp = math.floor(math.log10(raw))
-    for m in (1, 2, 5, 10):
-        if m * 10**exp >= raw:
-            return m * 10**exp
-    return 10 ** (exp + 1)
+    decade = Fraction(10) ** exp
+    for multiplier in (1, 2, 5):
+        step = multiplier * decade
+        if float(step) >= raw:
+            return step
+    return 10 * decade
 
 
 @dataclass
@@ -423,6 +445,7 @@ def _near_penalty(
 
 @dataclass
 class DiagramLayout:
+    sizes: TextSizes
     end: Fraction
     gaps: list[Gap]
     scale: float
@@ -460,8 +483,19 @@ def _compute_layout(d: Diagram) -> DiagramLayout:
     end = d.end
     gaps = _merge_gaps(d.gaps, end)
     visible_span = end - sum((g.end - g.start for g in gaps), Fraction(0))
-    x0 = _label_rail_x0(d)
+    sizes = TextSizes()
+    x0 = _label_rail_x0(d, sizes)
     scale, hit_cap, wave_drivers = _resolve_scale(d, visible_span, gaps, end, x0)
+    wave_width = x0 + float(visible_span) * scale + len(gaps) * GAP_W + PAD + 26
+    if wave_width >= DEFAULT_TARGET_WIDTH * WIDE_RATIO:
+        wide_x0 = _label_rail_x0(d, WIDE_TEXT)
+        auto_cap = d.max_width if d.width is None and d.px_per_ns is None else None
+        if auto_cap is not None and wave_width + wide_x0 - x0 > auto_cap:
+            sizes = replace(WIDE_TEXT, label=sizes.label, group=sizes.group)
+        else:
+            sizes = WIDE_TEXT
+            x0 = wide_x0
+            scale, hit_cap, wave_drivers = _resolve_scale(d, visible_span, gaps, end, x0)
     stats = RenderStats(
         px_per_ns=scale / 1e9,
         target_width=d.width,
@@ -493,7 +527,7 @@ def _compute_layout(d: Diagram) -> DiagramLayout:
         if not m.label:
             marker_items.append((m, x, 0))
             continue
-        half_w = text_width(m.label, 10.5) / 2 + 5.5
+        half_w = text_width(m.label, sizes.badge) / 2 + 5.5
         cx = max(x, PAD + half_w)
         lane_idx = 0
         while lane_idx < len(marker_lane_rights):
@@ -517,8 +551,9 @@ def _compute_layout(d: Diagram) -> DiagramLayout:
         x1 = tm.x(max(m.start, Fraction(0)))
         x2 = tm.x(min(m.end, end))
         label = m.label or format_time(m.end - m.start, d.timescale)
-        half_w = text_width(label, 10.5) / 2 + 5.5
-        inline = (x2 - x1) >= text_width(label, 10.5) + 32
+        label_width = text_width(label, sizes.badge)
+        half_w = label_width / 2 + 5.5
+        inline = (x2 - x1) >= label_width + 32
         cx = _clamp_cx((x1 + x2) / 2, half_w, x0, x_end)
         occ_l = min(x1, cx - half_w)
         occ_r = max(x2, cx + half_w)
@@ -575,6 +610,7 @@ def _compute_layout(d: Diagram) -> DiagramLayout:
 
     lanes_top = rows_bottom + 8
     axis_y = lanes_top + len(measure_lanes) * LANE_H + 8
+    stats.axis_y = axis_y
     height = axis_y + AXIS_H + PAD
 
     captions_top: float | None = None
@@ -584,7 +620,7 @@ def _compute_layout(d: Diagram) -> DiagramLayout:
         captions_top = axis_y + AXIS_H + CAPTION_TOP_GAP
         height = captions_top + len(d.captions) * CAPTION_LINE_H + PAD - 4
         for line in d.captions:
-            right = PAD + text_width(line, CAPTION_SIZE) + PAD
+            right = PAD + text_width(line, sizes.caption) + PAD
             if right > caption_right:
                 caption_right = right
                 widest_caption = line
@@ -592,7 +628,7 @@ def _compute_layout(d: Diagram) -> DiagramLayout:
     note_min_right = 0.0
     widest_note: Note | None = None
     for n in notes:
-        tw = text_width(n.label, 10.5)
+        tw = text_width(n.label, sizes.badge)
         right = x0 + tw + 16 + PAD
         if x_end - x0 < tw + 11 + 4:
             # Badge wider than the wave area: svg can only clamp it on the left, and the
@@ -605,11 +641,11 @@ def _compute_layout(d: Diagram) -> DiagramLayout:
         (
             _clamp_cx(
                 (tm.x(max(a.start, Fraction(0))) + tm.x(min(a.end, end))) / 2,
-                text_width(a.label, 10) / 2,
+                text_width(a.label, sizes.region) / 2,
                 x0,
                 x_end,
             )
-            + text_width(a.label, 10) / 2
+            + text_width(a.label, sizes.region) / 2
             + PAD
             for a in regions
             if a.label
@@ -621,11 +657,11 @@ def _compute_layout(d: Diagram) -> DiagramLayout:
             _clamp_cx(
                 (tm.x(a.src.time) + tm.x(a.dst.time)) / 2
                 + 0.35 * abs(tm.x(a.dst.time) - tm.x(a.src.time)),
-                text_width(a.label, 10.5) / 2 + 5.5,
+                text_width(a.label, sizes.badge) / 2 + 5.5,
                 x0,
                 x_end,
             )
-            + text_width(a.label, 10.5) / 2
+            + text_width(a.label, sizes.badge) / 2
             + 5.5
             + PAD
             for a in arrows
@@ -633,7 +669,7 @@ def _compute_layout(d: Diagram) -> DiagramLayout:
         ),
         default=0.0,
     )
-    title_right = (PAD + text_width(d.title, 15.5) + PAD) if d.title else 0.0
+    title_right = (PAD + text_width(d.title, sizes.title) + PAD) if d.title else 0.0
     marker_right = (marker_max_right + PAD) if marker_max_right else 0.0
     width = max(
         x_end + PAD + 26,
@@ -677,6 +713,7 @@ def _compute_layout(d: Diagram) -> DiagramLayout:
             stats.width_drivers.sort(key=lambda item: item["min_width"], reverse=True)
 
     return DiagramLayout(
+        sizes=sizes,
         end=end,
         gaps=gaps,
         scale=scale,

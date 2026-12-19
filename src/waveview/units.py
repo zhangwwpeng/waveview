@@ -102,10 +102,18 @@ def parse_phase(value: str | Number, period: Fraction, default_unit: str = "ns")
     return parse_time(value, default_unit)
 
 
-def format_time(seconds: Fraction, unit: str = "ns", digits: int = 3) -> str:
+def format_time(seconds: Fraction, unit: str = "ns", digits: int | None = None) -> str:
     """Seconds -> ``"5.497ns"``, trailing zeros dropped."""
     value = seconds / TIME_UNITS[unit]
-    text = f"{float(value):.{digits}f}".rstrip("0").rstrip(".")
+    if digits is None:
+        digits = 3
+        if 1000 % value.denominator and 10**15 % value.denominator == 0:
+            digits = 15
+        elif value and abs(value) < Fraction(1, 1000):
+            digits = 3 + len(str(value.denominator)) - len(str(abs(value.numerator)))
+    text = f"{value:.{digits}f}"
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
     if text in ("-0", ""):
         text = "0"
     return f"{text}{unit}"
